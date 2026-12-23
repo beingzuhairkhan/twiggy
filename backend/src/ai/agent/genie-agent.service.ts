@@ -128,16 +128,31 @@ export class GenieAgentService {
         tools: toolDefs,
       });
 
+      let cartActionReply: string | undefined;
+      let modelToolCalls = llmResult.toolCalls;
+      if (intent.wantsToAddToCart && modelToolCalls.length === 0) {
+        const dishQuery = this.dishQueryFromMessage(message);
+        const restaurants = this.recentRestaurantLinks(history.slice(0, -1));
+        if (dishQuery && restaurants.length === 1) {
+          modelToolCalls = [{
+            id: 'deterministic-menu-lookup',
+            name: 'get_menu',
+            arguments: JSON.stringify({ restaurantId: restaurants[0].id, q: dishQuery }),
+          }];
+        } else {
+          cartActionReply = this.cartClarification(dishQuery, restaurants);
+        }
+      }
+
       const toolTraces: ToolTrace[] = [];
       let toolResults: GenieTurnResult['toolResults'] = [];
       let reply = llmResult.content;
-      let cartActionReply: string | undefined;
       let autoAddedToCart = false;
       let turnCalls: { name: string; args: Record<string, unknown> }[] = [];
       let turnResults: ToolExecutionResult[] = [];
 
-      if (llmResult.toolCalls.length > 0) {
-        turnCalls = llmResult.toolCalls.map((tc) => {
+      if (modelToolCalls.length > 0) {
+        turnCalls = modelToolCalls.map((tc) => {
           let args: Record<string, unknown> = {};
           try { args = JSON.parse(tc.arguments) as Record<string, unknown>; } catch { args = {}; }
           // Never allow model-supplied userId
@@ -387,6 +402,32 @@ export class GenieAgentService {
       /\b(?:add|put|include)\s+(?:(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|\d+)\s+)?(.+?)\s+(?:to|into|in)\s+(?:my\s+)?(?:cart|basket)\b/i,
     );
     return match?.[1].trim().replace(/^(?:a|an|the)\s+/i, '');
+  }
+
+  private recentRestaurantLinks(history: { role: string; content: string }[]): { id: string; name: string }[] {
+    for (let index = history.length - 1; index >= 0; index -= 1) {
+      const message = history[index];
+      if (message.role !== 'assistant') continue;
+      const restaurants = Array.from(message.content.matchAll(/\[([^\]]+)\]\(\/restaurants\/([a-f\d]{24})\)/gi))
+        .map((match) => ({ id: match[2], name: match[1] }))
+        .filter((restaurant, currentIndex, all) =>
+          all.findIndex((candidate) => candidate.id === restaurant.id) === currentIndex);
+      if (restaurants.length > 0) return restaurants;
+    }
+    return [];
+  }
+
+  private cartClarification(
+    dishQuery: string | undefined,
+    restaurants: { id: string; name: string }[],
+  ): string {
+    if (dishQuery && restaurants.length > 1) {
+      return `I can add ${dishQuery}, but which restaurant should I use: ${restaurants.map((restaurant) => restaurant.name).join(', ')}? Your cart has not been changed.`;
+    }
+    if (dishQuery) {
+      return `I can add ${dishQuery} to your cart. Which restaurant should I use? Your cart has not been changed.`;
+    }
+    return 'Which dish and restaurant would you like? Your cart has not been changed.';
   }
 
   private requestedQuantity(message: string): number | null {

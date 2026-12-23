@@ -3,7 +3,13 @@ import { AgentStateService } from '../../src/ai/agent/agent-state.service';
 import { IntentParserService } from '../../src/ai/agent/intent-parser.service';
 import { ToolPolicyService } from '../../src/ai/guardrails/tool-policy.service';
 
-function createAgent(dishes: Record<string, unknown>[]) {
+function createAgent(
+  dishes: Record<string, unknown>[],
+  options: {
+    toolCalls?: { id: string; name: string; arguments: string }[];
+    history?: { role: string; content: string }[];
+  } = {},
+) {
   const toolExecutor = {
     executeForTurn: jest.fn()
       .mockResolvedValueOnce({
@@ -31,13 +37,16 @@ function createAgent(dishes: Record<string, unknown>[]) {
     getOrCreate: jest.fn().mockResolvedValue({ conversationId: 'conversation-1' }),
     appendMessage: jest.fn(),
     setState: jest.fn(),
-    getContext: jest.fn().mockResolvedValue([]),
+    getContext: jest.fn().mockResolvedValue([
+      ...(options.history ?? []),
+      { role: 'user', content: 'Add one Prawn Curry to my cart' },
+    ]),
     summarize: jest.fn().mockReturnValue(''),
   };
   const providerFactory = {
     complete: jest.fn().mockResolvedValue({
       content: 'I found 7 dishes at Tadka Cafe 56.',
-      toolCalls: [{
+      toolCalls: options.toolCalls ?? [{
         id: 'tool-call-1',
         name: 'get_menu',
         arguments: JSON.stringify({ q: 'Prawn Curry', restaurantId: 'restaurant-1' }),
@@ -112,5 +121,44 @@ describe('Genie add-to-cart follow-up', () => {
     expect(toolExecutor.executeForTurn).toHaveBeenCalledTimes(1);
     expect(result.reply).toContain('quantity from 1 to 10');
     expect(result.reply).toContain('I have not changed your cart.');
+  });
+
+  it('looks up the dish when the model omits tools but chat history identifies one restaurant', async () => {
+    const restaurantId = '6b2b9556c3ca36acd2e10f53';
+    const { agent, toolExecutor } = createAgent([
+      { id: 'dish-1', name: 'Prawn Curry', price: 706, isAvailable: true },
+    ], {
+      toolCalls: [],
+      history: [{
+        role: 'assistant',
+        content: `I found one restaurant: [Tadka Cafe 56](/restaurants/${restaurantId})`,
+      }],
+    });
+
+    const result = await agent.handleMessage({
+      userId: 'user-1',
+      message: 'Add one Prawn Curry to my cart',
+    });
+
+    expect(toolExecutor.executeForTurn).toHaveBeenCalledTimes(2);
+    expect(toolExecutor.executeForTurn.mock.calls[0][1]).toEqual([{
+      name: 'get_menu',
+      args: { restaurantId, q: 'Prawn Curry' },
+    }]);
+    expect(result.reply).toContain('Added 1 × Prawn Curry to your cart.');
+  });
+
+  it('asks only for the restaurant when the model omits tools and history has no restaurant', async () => {
+    const { agent, toolExecutor } = createAgent([], { toolCalls: [] });
+
+    const result = await agent.handleMessage({
+      userId: 'user-1',
+      message: 'Add one Prawn Curry to my cart',
+    });
+
+    expect(toolExecutor.executeForTurn).not.toHaveBeenCalled();
+    expect(result.reply).toContain('Which restaurant should I use?');
+    expect(result.reply).toContain('Prawn Curry');
+    expect(result.reply).not.toContain('which dish');
   });
 });
