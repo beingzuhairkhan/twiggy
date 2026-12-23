@@ -28,7 +28,12 @@ export class CartController {
 
   @Get()
   async getCart(@Req() req: AuthedRequest) {
-    return this.cartService.getCart(req.user.userId);
+    const user = req.user.profile;
+    return this.cartService.getCart(req.user.userId, user && {
+      dietaryPreference: user.dietaryPreference,
+      allergens: user.allergens,
+      defaultBudget: user.defaultBudget,
+    });
   }
 
   @Post('items')

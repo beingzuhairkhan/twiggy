@@ -20,7 +20,7 @@ export class MenusController {
   @RateLimitScope('menus.dish', 60, 60000)
   @ApiParam({ name: 'id', type: String })
   async getDish(@Req() req: AuthedRequest, @Param('id') id: string) {
-    const user = await this.usersService.getProfile(req.user.userId);
+    const user = req.user.profile ?? await this.usersService.getProfile(req.user.userId);
     const dish = await this.menusService.getDishById(id, {
       dietaryPreference: user.dietaryPreference,
       allergens: user.allergens,

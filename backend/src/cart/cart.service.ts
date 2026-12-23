@@ -48,11 +48,11 @@ export class CartService {
     };
   }
 
-  async getCart(userId: string): Promise<CartDocument | null> {
+  async getCart(userId: string, requestProfile?: CartProfile): Promise<CartDocument | null> {
     const cart = await this.cartRepository.findActiveByUser(userId);
     if (!cart) return null;
     const [profile, dishes] = await Promise.all([
-      this.getProfile(userId),
+      requestProfile ?? this.getProfile(userId),
       this.restaurantsRepository.findDishesByIds(cart.items.map((item) => String(item.dishId))),
     ]);
     this.validateCartAllowed(cart, profile, dishes);

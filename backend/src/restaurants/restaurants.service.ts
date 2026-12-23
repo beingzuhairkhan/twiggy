@@ -71,7 +71,7 @@ export class RestaurantsService {
     const profileKey = profile
       ? { dietaryPreference: profile.dietaryPreference, allergens: [...(profile.allergens ?? [])].sort() }
       : undefined;
-    return this.cached<DiscoverFeeds>('discover', profileKey ?? 'public', 30_000, async () => {
+    return this.cached<DiscoverFeeds>('discover', profileKey ?? 'public', 300_000, async () => {
       const [popular, fastest, budget, vegetarian] = await Promise.all([
         this.search({ page: 1, limit: 24, sortBy: 'rating' }, profile),
         this.search({ page: 1, limit: 24, sortBy: 'eta' }, profile),

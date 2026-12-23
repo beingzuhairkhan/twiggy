@@ -24,7 +24,7 @@ export class UsersController {
 
   @Get('profile')
   async getProfile(@Req() req: AuthedRequest) {
-    return this.usersService.getProfile(req.user.userId);
+    return req.user.profile ?? this.usersService.getProfile(req.user.userId);
   }
 
   @Patch('profile')
@@ -37,7 +37,12 @@ export class UsersController {
   }
 
   @Get('favorites')
-  async getFavorites(@Req() req: AuthedRequest) { return this.usersService.getFavorites(req.user.userId); }
+  async getFavorites(@Req() req: AuthedRequest) {
+    const user = req.user.profile;
+    return user
+      ? { restaurantIds: user.favoriteRestaurantIds ?? [], dishIds: user.favoriteDishIds ?? [] }
+      : this.usersService.getFavorites(req.user.userId);
+  }
 
   @Put('favorites')
   async setFavorite(@Req() req: AuthedRequest, @Body() dto: FavoriteDto) {

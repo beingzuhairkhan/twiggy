@@ -43,7 +43,7 @@ export class RestaurantsController {
   @Get()
   @RateLimitScope('restaurants.list', 60, 60000)
   async list(@Req() req: AuthedRequest, @Query() query: RestaurantSearchQueryDto) {
-    const user = await this.usersService.getProfile(req.user.userId);
+    const user = req.user.profile ?? await this.usersService.getProfile(req.user.userId);
     return this.restaurantsService.search(query, {
       dietaryPreference: user.dietaryPreference,
       allergens: user.allergens,
@@ -53,7 +53,7 @@ export class RestaurantsController {
   @Get('search')
   @RateLimitScope('restaurants.search', 60, 60000)
   async search(@Req() req: AuthedRequest, @Query() query: RestaurantSearchQueryDto) {
-    const user = await this.usersService.getProfile(req.user.userId);
+    const user = req.user.profile ?? await this.usersService.getProfile(req.user.userId);
     return this.restaurantsService.search(query, {
       dietaryPreference: user.dietaryPreference,
       allergens: user.allergens,
@@ -69,7 +69,7 @@ export class RestaurantsController {
   @Get('discover')
   @RateLimitScope('restaurants.discover', 30, 60000)
   async discover(@Req() req: AuthedRequest) {
-    const user = await this.usersService.getProfile(req.user.userId);
+    const user = req.user.profile ?? await this.usersService.getProfile(req.user.userId);
     return this.restaurantsService.getDiscover({
       dietaryPreference: user.dietaryPreference,
       allergens: user.allergens,
@@ -87,7 +87,7 @@ export class RestaurantsController {
   @RateLimitScope('restaurants.menu.categories', 60, 60000)
   @ApiParam({ name: 'id', type: String })
   async menuCategories(@Req() req: AuthedRequest, @Param('id') id: string) {
-    const user = await this.usersService.getProfile(req.user.userId);
+    const user = req.user.profile ?? await this.usersService.getProfile(req.user.userId);
     return this.restaurantsService.getMenuCategories(id, {
       dietaryPreference: user.dietaryPreference,
       allergens: user.allergens,
@@ -98,7 +98,7 @@ export class RestaurantsController {
   @RateLimitScope('restaurants.menu', 60, 60000)
   @ApiParam({ name: 'id', type: String })
   async menu(@Req() req: AuthedRequest, @Param('id') id: string, @Query() query: RestaurantMenuQueryDto) {
-    const user = await this.usersService.getProfile(req.user.userId);
+    const user = req.user.profile ?? await this.usersService.getProfile(req.user.userId);
     return this.restaurantsService.getMenu(id, query, {
       dietaryPreference: user.dietaryPreference,
       allergens: user.allergens,

@@ -3,6 +3,7 @@ import { PassportStrategy } from '@nestjs/passport';
 import { Inject, Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { UsersService } from '../../users/users.service';
+import type { UserDocument } from '../../users/schemas/user.schema';
 import { getEnv } from '../../config/env.helper';
 
 export interface AccessJwtPayload {
@@ -13,6 +14,8 @@ export interface AccessJwtPayload {
   aud?: string | string[];
   exp?: number;
 }
+
+type ValidatedAccessUser = { userId: string; email: string; role: string; profile: UserDocument };
 
 @Injectable()
 export class JwtAccessStrategy extends PassportStrategy(PassportJwtStrategy, 'jwt-access') {
@@ -29,7 +32,7 @@ export class JwtAccessStrategy extends PassportStrategy(PassportJwtStrategy, 'jw
     });
   }
 
-  async validate(payload: AccessJwtPayload): Promise<{ userId: string; email: string; role: string }> {
+  async validate(payload: AccessJwtPayload): Promise<ValidatedAccessUser> {
     if (!payload.sub) {
       throw new UnauthorizedException({ code: 'TOKEN_INVALID' });
     }
@@ -37,6 +40,6 @@ export class JwtAccessStrategy extends PassportStrategy(PassportJwtStrategy, 'jw
     if (!user) {
       throw new UnauthorizedException({ code: 'TOKEN_INVALID', message: 'User no longer active' });
     }
-    return { userId: payload.sub, email: payload.email, role: payload.role };
+    return { userId: payload.sub, email: payload.email, role: payload.role, profile: user };
   }
 }

@@ -61,6 +61,6 @@ export class AuthController {
   @ApiBearerAuth()
   @UseGuards(AuthGuard('jwt-access'))
   async me(@Req() req: AuthedRequest) {
-    return this.usersService.getProfile(req.user.userId);
+    return req.user.profile ?? this.usersService.getProfile(req.user.userId);
   }
 }
