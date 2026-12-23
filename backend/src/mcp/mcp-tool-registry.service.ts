@@ -103,6 +103,7 @@ export class McpToolRegistryService {
           city: z.string().optional(),
           cuisine: z.string().optional(),
           maxBudget: z.number().int().positive().optional().describe('Max budget in rupees per order'),
+          vegOnly: z.boolean().optional().describe('Set true when the user asks for vegetarian restaurants or food'),
           minRating: z.number().min(0).max(5).optional(),
           maxEta: z.number().int().positive().optional().describe('Max delivery ETA in minutes'),
           spiceLevel: z.number().int().min(0).max(3).optional(),
@@ -238,10 +239,14 @@ export class McpToolRegistryService {
   private async searchRestaurants(args: Record<string, unknown>, userId: string): Promise<Record<string, unknown>> {
     const profile = await this.profileOf(userId);
     const budgetPaise = args.maxBudget !== undefined ? Number(args.maxBudget) * 100 : undefined;
+    const requestedCuisine = args.cuisine as string | undefined;
+    const vegetarianCuisine = typeof requestedCuisine === 'string'
+      && /^(?:pure\s*)?(?:veg|vegetarian)(?:\s+(?:food|restaurants?))?$/i.test(requestedCuisine.trim());
     const { items, total } = await this.restaurantsRepository.search(
       {
         city: args.city as string | undefined,
-        cuisine: args.cuisine as string | undefined,
+        cuisine: vegetarianCuisine ? undefined : requestedCuisine,
+        vegOnly: args.vegOnly === true || vegetarianCuisine,
         minRating: args.minRating as number | undefined,
         maxSpiceLevel: args.spiceLevel as number | undefined,
         maxEtaMinutes: args.maxEta as number | undefined,

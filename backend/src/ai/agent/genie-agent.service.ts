@@ -90,13 +90,13 @@ export class GenieAgentService {
       }
       this.pendingConfirmations.delete(convo.conversationId);
       const r = results[0];
+      const reply = r.ok ? this.formatOrderPlaced(r.result!) : `Sorry, I couldn't place the order: ${r.errorMessage}`;
       await this.conversationService.setState(convo.conversationId, userId, r.ok ? 'ORDER_PLACED' : 'ERROR');
       await this.conversationService.appendMessage(convo.conversationId, userId, {
         role: 'assistant',
-        content: r.ok ? `Order placed: ${JSON.stringify(r.result)}` : `Failed to place order: ${r.errorMessage}`,
+        content: reply,
         timestamp: new Date(),
       });
-      const reply = r.ok ? this.formatOrderPlaced(r.result!) : `Sorry, I couldn't place the order: ${r.errorMessage}`;
       this.events.emitToUser(userId, 'agent.message.delta', { conversationId: convo.conversationId, content: reply });
       return { conversationId: convo.conversationId, reply, state: r.ok ? 'ORDER_PLACED' : 'ERROR', toolTraces: traces, toolResults: [{ tool: 'place_order', ok: r.ok, ...(r.result ? { result: r.result } : {}) }] };
     }
@@ -172,11 +172,16 @@ export class GenieAgentService {
           await this.conversationService.setState(convo.conversationId, userId, 'AWAITING_CONFIRMATION');
         }
 
-        // Ask the model to phrase tool results; if unconfigured, use raw result summary
+        // Use concise summaries when the model did not provide a reply.
         if (llmResult.content) {
           reply = llmResult.content;
         } else {
-          reply = executed.results.map((r, i) => `${calls[i].name}: ${r.ok ? JSON.stringify(r.result) : `Error ${r.errorCode}: ${r.errorMessage}`}`).join('\n');
+          reply = executed.results.map((result, index) => {
+            if (!result.ok) {
+              return `I couldn't ${calls[index].name.replaceAll('_', ' ')}: ${result.errorMessage ?? 'Please try again.'}`;
+            }
+            return this.summarizeToolResult(calls[index].name, result.result ?? {});
+          }).join('\n');
         }
       }
 
@@ -232,7 +237,7 @@ export class GenieAgentService {
 
   private buildToolDefinitions() {
     return [
-      { name: 'search_restaurants', description: 'Search restaurants by city, cuisine, budget, rating, ETA', parameters: { type: 'object', properties: { city: { type: 'string' }, cuisine: { type: 'string' }, maxBudget: { type: 'number' }, minRating: { type: 'number' }, maxEta: { type: 'number' }, spiceLevel: { type: 'number' }, limit: { type: 'number' } } } },
+      { name: 'search_restaurants', description: 'Search restaurants by city, cuisine, dietary preference, budget, rating, and ETA. Set vegOnly when the user asks for vegetarian food.', parameters: { type: 'object', properties: { city: { type: 'string' }, cuisine: { type: 'string' }, vegOnly: { type: 'boolean', description: 'Set true when the user asks for vegetarian restaurants or food.' }, maxBudget: { type: 'number' }, minRating: { type: 'number' }, maxEta: { type: 'number' }, spiceLevel: { type: 'number' }, limit: { type: 'number' } } } },
       { name: 'get_menu', description: 'Get restaurant menu with dietary and allergen info', parameters: { type: 'object', properties: { restaurantId: { type: 'string' }, category: { type: 'string' }, maxPrice: { type: 'number' } }, required: ['restaurantId'] } },
       { name: 'add_to_cart', description: 'Add dish to cart', parameters: { type: 'object', properties: { dishId: { type: 'string' }, quantity: { type: 'number' }, customizations: { type: 'object' } }, required: ['dishId', 'quantity'] } },
       { name: 'view_cart', description: 'View current cart', parameters: { type: 'object', properties: {} } },
@@ -244,5 +249,77 @@ export class GenieAgentService {
 
   private formatOrderPlaced(result: Record<string, unknown>): string {
     return `Your order ${result.orderNumber} has been placed. Total ₹${result.total}. Estimated delivery: ${result.estimatedDeliveryTime ?? 'being calculated'}. You can track it anytime.`;
+  }
+
+  private summarizeToolResult(tool: string, result: Record<string, unknown>): string {
+    if (tool === 'search_restaurants') {
+      const restaurants = Array.isArray(result.restaurants)
+        ? result.restaurants.filter((item): item is Record<string, unknown> =>
+          typeof item === 'object' && item !== null && !Array.isArray(item))
+        : [];
+      const total = typeof result.total === 'number' ? result.total : restaurants.length;
+      if (total === 0) {
+        return "I couldn't find restaurants matching those preferences. Try another area or broaden your search.";
+      }
+      const names = restaurants.slice(0, 3).map((restaurant) => {
+        const name = this.displayToolText(restaurant.name) || 'Restaurant';
+        const details = [
+          this.displayToolText(restaurant.cuisine),
+          typeof restaurant.rating === 'number' ? `${restaurant.rating.toFixed(1)} stars` : '',
+          typeof restaurant.etaMinutes === 'number' ? `about ${restaurant.etaMinutes} min` : '',
+        ].filter(Boolean);
+        return details.length ? `${name} (${details.join(', ')})` : name;
+      });
+      const suffix = total > names.length ? `, and ${total - names.length} more` : '';
+      return `I found ${total} restaurant${total === 1 ? '' : 's'}${names.length ? `: ${names.join('; ')}${suffix}` : '.'}`;
+    }
+
+    if (tool === 'get_menu') {
+      const count = typeof result.totalDishes === 'number'
+        ? result.totalDishes
+        : Array.isArray(result.dishes) ? result.dishes.length : 0;
+      const restaurant = typeof result.restaurant === 'object' && result.restaurant !== null
+        ? (result.restaurant as Record<string, unknown>)
+        : {};
+      const name = this.displayToolText(restaurant.name);
+      return `I found ${count} dish${count === 1 ? '' : 'es'}${name ? ` at ${name}` : ''}.`;
+    }
+
+    if (tool === 'view_cart' || tool === 'add_to_cart') {
+      const items = Array.isArray(result.items) ? result.items : [];
+      const count = items.reduce((sum, item) => {
+        if (typeof item !== 'object' || item === null || Array.isArray(item)) return sum;
+        const quantity = (item as Record<string, unknown>).quantity;
+        return sum + (typeof quantity === 'number' ? quantity : 0);
+      }, 0);
+      if (result.empty === true || count === 0) return 'Your cart is empty.';
+      return `Your cart is updated with ${count} item${count === 1 ? '' : 's'}${typeof result.total === 'number' ? `, totaling ₹${result.total.toFixed(2)}` : ''}.`;
+    }
+
+    if (tool === 'preview_order') {
+      const pricing = typeof result.pricing === 'object' && result.pricing !== null
+        ? (result.pricing as Record<string, unknown>)
+        : {};
+      const total = typeof pricing.total === 'number' ? ` for ₹${pricing.total.toFixed(2)}` : '';
+      return `Your order preview is ready${total}. Review it and confirm before I place the order.`;
+    }
+
+    if (tool === 'place_order') {
+      return `Your order ${this.displayToolText(result.orderNumber) || 'has been placed'}${typeof result.total === 'number' ? ` for ₹${result.total.toFixed(2)}` : ''}.`;
+    }
+
+    if (tool === 'track_order') {
+      const status = this.displayToolText(result.status);
+      return status ? `Your order status is ${status.replaceAll('_', ' ')}.` : 'I found your order tracking details.';
+    }
+
+    if (tool === 'cancel_order') return 'Your order cancellation was processed.';
+    return 'Done. See the details above.';
+  }
+
+  private displayToolText(value: unknown): string {
+    return typeof value === 'string'
+      ? value.replace(/<\/?untrusted_data>/gi, '').trim()
+      : '';
   }
 }
