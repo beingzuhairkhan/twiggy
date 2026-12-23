@@ -42,7 +42,7 @@ export function RestaurantBrowser() {
   const prioritizedItems = useMemo(() => prioritizeRestaurantsByCity(items, preferredCity), [items, preferredCity]);
   const visibleItems = prioritizedItems.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
   const clear = () => { setQuery(""); setCity(""); setCuisine(""); setVegOnly(false); setJainFriendly(false); setOpenOnly(false); setMinRating(0); setMaxPrice(0); setMaxSpice(0); setMaxEta(0); setPage(1); };
-  return <div className="inner-page">
+  return <div className="inner-page restaurant-browser-page">
     <PageTitle eyebrow="THE NEIGHBOURHOOD MENU" title="Restaurants." subtitle={`${total.toLocaleString("en-IN")} restaurants from the live menu.${preferredCity ? ` Showing ${preferredCity} first.` : ""}`}/>
     <div className="listing-search"><input aria-label="Search restaurants and dishes" placeholder="Search restaurants and dishes..." value={query} list="restaurant-search-suggestions" autoComplete="off" onChange={event => { setPage(1); setQuery(event.target.value); }}/><datalist id="restaurant-search-suggestions">{[...new Set(items.flatMap(item => [item.name, item.cuisine]))].map(value => <option key={value} value={value}/>)}</datalist><input aria-label="Filter by city" placeholder="Any city" value={city} onChange={event => { setPage(1); setCity(event.target.value); }}/></div>
     <div className="filter-row"><input className="filter-chip" aria-label="Cuisine" placeholder="Cuisine" value={cuisine} onChange={event => { setPage(1); setCuisine(event.target.value); }}/>

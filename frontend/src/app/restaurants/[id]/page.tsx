@@ -55,8 +55,8 @@ export default function RestaurantDetail() {
   };
 
   if (loading && !restaurant) return <div className="loading-page"><Spinner/> Loading the menu</div>;
-  if (!restaurant) return <div className="inner-page"><PageTitle eyebrow="RESTAURANT" title="This menu is unavailable."/>{error && <div className="page-error">{error}</div>}<Link href="/restaurants" className="text-link">← Browse restaurants</Link></div>;
-  return <div className="inner-page">
+  if (!restaurant) return <div className="inner-page restaurant-detail-page"><PageTitle eyebrow="RESTAURANT" title="This menu is unavailable."/>{error && <div className="page-error">{error}</div>}<Link href="/restaurants" className="text-link">← Browse restaurants</Link></div>;
+  return <div className="inner-page restaurant-detail-page">
     <div className="detail-hero">
       <FavoriteButton kind="restaurant" id={id}/>
       <div>
