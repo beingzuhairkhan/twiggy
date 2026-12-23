@@ -18,6 +18,8 @@
     "seed:reset": "tsx scripts/seed-dataset.ts --reset",
     "seed:validate": "tsx scripts/seed-dataset.ts --validate-only",
     "migrate:cart-index": "tsx scripts/migrate-cart-index.ts",
+    "migrate:conversation-history": "tsx scripts/migrate-conversation-history.ts",
+    "migrate:catalog-indexes": "tsx scripts/migrate-catalog-indexes.ts",
     "create-test-user": "tsx scripts/create-test-user.ts",
     "run-evaluations": "tsc -p tsconfig.scripts.json && node dist-scripts/scripts/run-evaluations.js"
   },
@@ -41,6 +43,7 @@
     "bullmq": "^5.34.0",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.1",
+    "compression": "^1.8.2",
     "cookie-parser": "^1.4.7",
     "helmet": "^9.0.0",
     "ioredis": "^5.4.1",
@@ -57,6 +60,7 @@
   "devDependencies": {
     "@nestjs/testing": "^10.4.0",
     "@types/bcryptjs": "^2.4.6",
+    "@types/compression": "^1.8.1",
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^4.17.21",
     "@types/jest": "^29.5.14",

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, money, type Cart, type User } from "@/lib/api";
 import { callTool } from "@/lib/mcp";
 import { PageTitle } from "@/components/shell";
@@ -16,6 +17,7 @@ type Preview = {
 };
 
 export default function Checkout() {
+  const queryClient = useQueryClient();
   const [cart, setCart] = useState<Cart>();
   const [user, setUser] = useState<User | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -56,6 +58,11 @@ export default function Checkout() {
     setPlacing(true); setError("");
     try {
       const result = await api<{ orderId: string; orderNumber: string }>("/api/orders", { method: "POST", body: JSON.stringify({ confirmationId: preview.confirmationId, idempotencyKey: crypto.randomUUID(), ...(preview.highValueNotice ? { explicitHighValueConfirmation: true } : {}) }) }, false);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["cart"] }),
+        queryClient.invalidateQueries({ queryKey: ["orders"] }),
+      ]);
+      window.dispatchEvent(new Event("twiggy:cart"));
       setOrder(result);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Order could not be placed. Please preview your cart again."); setPreview(null); setConfirm(false); setHighValueConfirm(false); await load(); }
     finally { setPlacing(false); }

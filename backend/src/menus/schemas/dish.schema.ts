@@ -78,4 +78,6 @@ export const DishSchema = SchemaFactory.createForClass(Dish);
 DishSchema.index({ restaurantId: 1, category: 1 });
 DishSchema.index({ sourceId: 1 }, { unique: true, sparse: true });
 DishSchema.index({ restaurantId: 1, isAvailable: 1 });
+DishSchema.index({ restaurantId: 1, category: 1, rating: -1 });
+DishSchema.index({ isAvailable: 1, price: 1, restaurantId: 1 });
 DishSchema.index({ name: 'text', description: 'text' });

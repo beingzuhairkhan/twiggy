@@ -1,9 +1,11 @@
-﻿"use client";
+"use client";
 
 import Link from "next/link";
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LoaderCircle, Pause, Plus, ShoppingCart, Trash2, Volume2, X } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { API_URL, api, money, session, type Cart } from "@/lib/api";
 import { useGenieStore } from "@/stores/genie.store";
 import { useUIStore } from "@/stores/ui.store";
@@ -11,12 +13,15 @@ import { useUIStore } from "@/stores/ui.store";
 type Trace = { id?: string; tool: string; status?: "running" | "completed" | "failed"; success?: boolean; latencyMs?: number; error?: string };
 type GenieResult = { tool: string; ok: boolean; result?: { restaurants?: { id: string; name: string; cuisine: string; rating: number; etaMinutes: number; deliveryFee: number }[]; dishes?: { id: string; name: string; price: number; isVeg: boolean; isJainFriendly: boolean; allergens: string[] }[]; restaurant?: { id: string; name: string }; items?: { dishId: string; name: string; quantity: number; itemTotal: number }[]; total?: number; orderId?: string; orderNumber?: string; status?: string } };
 type Message = { role: "user" | "assistant"; content: string; traces?: Trace[]; cards?: GenieResult[] };
+type ConversationSummary = { conversationId: string; title: string; lastMessage: string; updatedAt: string };
+type SavedConversation = { conversationId: string; title?: string; messages: Message[] };
 const CHAT_KEY = "twiggy_current_chat_v1";
 const chatStorageKey = () => `${CHAT_KEY}_${session.owner ?? "signed_out"}`;
 
 const suggestions = ["Spicy vegetarian food under ₹300", "Find Jain-friendly restaurants near me", "Something healthy for dinner", "Track my last order"];
 
 function GenieView() {
+  const queryClient = useQueryClient();
   const params = useSearchParams();
   const router = useRouter();
   const [messages, setMessages] = useState<Message[]>([]);
@@ -27,6 +32,10 @@ function GenieView() {
   const mobileCartOpen = useUIStore(state => state.cartOpen);
   const setMobileCartOpen = useUIStore(state => state.setCartOpen);
   const [error, setError] = useState("");
+  const [history, setHistory] = useState<ConversationSummary[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [deletingConversation, setDeletingConversation] = useState("");
   const [cart, setCart] = useState<Cart>(null);
   const [recording, setRecording] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
@@ -43,6 +52,7 @@ function GenieView() {
   const audio = useRef<HTMLAudioElement | null>(null);
   const requestController = useRef<AbortController | null>(null);
   const [speaking, setSpeaking] = useState(false);
+  const [speechLoading, setSpeechLoading] = useState(false);
   useEffect(() => () => { recorder.current?.stop(); stream.current?.getTracks().forEach(track => track.stop()); audio.current?.pause(); requestController.current?.abort(); }, []);
 
   useEffect(() => {
@@ -52,7 +62,12 @@ function GenieView() {
         if (saved) {
           const parsed = JSON.parse(saved) as { messages?: Message[]; conversation?: string };
           if (Array.isArray(parsed.messages)) setMessages(parsed.messages);
-          if (typeof parsed.conversation === "string") setConversation(parsed.conversation);
+          if (typeof parsed.conversation === "string" && parsed.conversation) {
+            setConversation(parsed.conversation);
+            void api<SavedConversation & { messages: Message[] }>(`/api/voice/conversations/${encodeURIComponent(parsed.conversation)}`)
+              .then(record => setMessages(record.messages))
+              .catch(cause => setHistoryError(cause instanceof Error ? cause.message : "Could not load this conversation."));
+          }
         }
       } catch { sessionStorage.removeItem(chatStorageKey()); }
       restored.current = true;
@@ -67,11 +82,24 @@ function GenieView() {
     return () => window.clearInterval(timer);
   }, [recording]);
   useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, busy]);
-  const refreshCart = useCallback(() => { if (session.access) void api<Cart>("/api/cart").then(setCart).catch(() => setCart(null)); }, []);
+  const refreshCart = useCallback(() => {
+    if (!session.access) return;
+    void api<Cart>("/api/cart")
+      .then(value => { setCart(value); queryClient.setQueryData(["cart"], value); })
+      .catch(() => { setCart(null); void queryClient.invalidateQueries({ queryKey: ["cart"] }); });
+  }, [queryClient]);
+  const refreshHistory = useCallback(async () => {
+    if (!session.access) return;
+    setHistoryLoading(true);
+    try { setHistory(await api<ConversationSummary[]>("/api/voice/conversations")); setHistoryError(""); }
+    catch (cause) { setHistoryError(cause instanceof Error ? cause.message : "Could not load chat history."); }
+    finally { setHistoryLoading(false); }
+  }, []);
   useEffect(() => { refreshCart(); window.addEventListener("twiggy:cart", refreshCart); return () => window.removeEventListener("twiggy:cart", refreshCart); }, [refreshCart]);
+  useEffect(() => { void refreshHistory(); }, [refreshHistory]);
 
   const send = async (value = text) => {
-    if (!value.trim() || busy) return;
+    if (!value.trim() || busy || voiceBusy) return;
     if (!session.access) { router.push(`/login?next=${encodeURIComponent("/genie")}`); return; }
     const message = value.trim();
     audio.current?.pause(); setSpeaking(false);
@@ -96,6 +124,7 @@ function GenieView() {
       setConversation(result.conversationId);
       setMessages(current => current.map((item, index) => index === current.length - 1 ? { ...item, content: result!.reply, traces: result!.toolTraces, cards: result!.toolResults } : item));
       refreshCart();
+      void refreshHistory();
     } catch (cause) { if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : "Genie could not answer just now."); else setMessages(current => current.slice(0, -1)); }
     finally { if (requestController.current === controller) requestController.current = null; setBusy(false); }
   };
@@ -122,7 +151,7 @@ function GenieView() {
           const payload = await response.json().catch(() => null) as { transcription?: { text?: string }; agent?: { conversationId: string; reply: string; toolTraces: Trace[]; toolResults?: GenieResult[] }; message?: string; error?: { message?: string } } | null;
           if (!response.ok || !payload?.agent) throw new Error(payload?.error?.message || payload?.message || "Voice transcription is not available from the backend right now.");
           if (payload.transcription?.text) setMessages(current => [...current, { role: "user", content: payload.transcription!.text! }]);
-          setConversation(payload.agent.conversationId); setMessages(current => [...current, { role: "assistant", content: payload!.agent!.reply, traces: payload!.agent!.toolTraces, cards: payload!.agent!.toolResults }]); refreshCart();
+          setConversation(payload.agent.conversationId); setMessages(current => [...current, { role: "assistant", content: payload!.agent!.reply, traces: payload!.agent!.toolTraces, cards: payload!.agent!.toolResults }]); refreshCart(); void refreshHistory();
         } catch (cause) { setVoiceNote(cause instanceof Error ? cause.message : "Could not process that recording."); }
         finally { setVoiceBusy(false); }
       };
@@ -134,6 +163,7 @@ function GenieView() {
   const speak = async (content: string) => {
     if (audio.current && !audio.current.paused) { audio.current.pause(); setSpeaking(false); return; }
     if (audio.current?.paused && audio.current.currentTime > 0) { await audio.current.play(); setSpeaking(true); return; }
+    setSpeechLoading(true);
     try {
       const result = await api<{ audioBase64: string; format: string }>("/api/voice/speak", { method: "POST", body: JSON.stringify({ text: content.slice(0, 2500) }) });
       const mime = result.format.includes("/") ? result.format : result.format === "wav" ? "audio/wav" : `audio/${result.format}`;
@@ -142,19 +172,42 @@ function GenieView() {
       player.onended = () => setSpeaking(false);
       await player.play(); setSpeaking(true);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Speech playback is unavailable."); }
+    finally { setSpeechLoading(false); }
   };
 
+  const openConversation = async (id: string) => {
+    try {
+      const saved = await api<SavedConversation & { messages: Message[] }>(`/api/voice/conversations/${encodeURIComponent(id)}`);
+      setConversation(saved.conversationId);
+      setMessages(saved.messages);
+      setError("");
+      setHistoryError("");
+      audio.current?.pause();
+      setSpeaking(false);
+      sessionStorage.setItem(chatStorageKey(), JSON.stringify({ conversation: saved.conversationId, messages: saved.messages }));
+    } catch (cause) { setHistoryError(cause instanceof Error ? cause.message : "Could not open this conversation."); }
+  };
+  const removeConversation = async (id: string) => {
+    setDeletingConversation(id);
+    try {
+      await api(`/api/voice/conversations/${encodeURIComponent(id)}`, { method: "DELETE" });
+      setHistory(items => items.filter(item => item.conversationId !== id));
+      if (conversation === id) newConversation();
+      setHistoryError("");
+    } catch (cause) { setHistoryError(cause instanceof Error ? cause.message : "Could not delete this conversation."); }
+    finally { setDeletingConversation(""); }
+  };
   const newConversation = () => { setMessages([]); setConversation(""); setError(""); setText(""); audio.current?.pause(); setSpeaking(false); sessionStorage.removeItem(chatStorageKey()); };
 
   return <div className="genie-layout">
-    <aside className="genie-history"><div className="history-top"><div><div className="eyebrow">YOUR GENIE</div><h2>Conversations</h2></div><button className="icon-button" title="Start a new chat" onClick={newConversation}>＋</button></div><button className="history-new" onClick={newConversation}>✦ <span>New conversation</span></button>{messages.length > 0 && <><div className="history-date">CURRENT CHAT</div><div className="history-thread">✧ <span>{messages.find(message => message.role === "user")?.content.slice(0, 34)}</span></div></>}<div className="history-tip"><span>✦</span><strong>A tip from Genie</strong><p>Tell me what you’re craving, what to avoid, and how much time you have.</p></div></aside>
-    <section className="chat-main"><div className="chat-header"><div className="genie-presence"><span className="genie-avatar">✦</span><div><strong>Your Genie</strong><span><i/> Here to help you find your happy</span></div></div><div className="chat-header-actions">{busy && <button className="icon-button" aria-label="Stop generation" onClick={stopGeneration}>■</button>}<button className="icon-button" title="Clear conversation" onClick={newConversation}>↻</button><button type="button" className="chat-cart" aria-expanded={mobileCartOpen} aria-controls="genie-cart-sheet" onClick={() => setMobileCartOpen(value => !value)}>? Cart {cart?.items.length ? <b>{cart.items.reduce((sum, item) => sum + item.quantity, 0)}</b> : null}</button></div></div>{mobileCartOpen && <div className="cart-sheet-backdrop" onClick={() => setMobileCartOpen(false)}><section id="genie-cart-sheet" className="cart-sheet" role="dialog" aria-modal="true" aria-labelledby="genie-cart-title" onKeyDown={event => { if (event.key === "Escape") setMobileCartOpen(false); }} onClick={event => event.stopPropagation()}><button className="dialog-close" autoFocus aria-label="Close cart preview" onClick={() => setMobileCartOpen(false)}>?</button><div className="eyebrow">YOUR ORDER</div><h2 id="genie-cart-title">Cart preview</h2>{cart?.items.length ? <>{cart.items.map(item => <div className="checkout-item" key={item.dishId}><span>{item.quantity}? {item.name}</span><b>{money(item.itemTotal)}</b></div>)}<div className="checkout-total"><span>Current total</span><strong>{money(cart.total)}</strong></div></> : <p>Your cart is empty. Tell Genie what sounds good.</p>}<Link href="/cart" className="button button-coral" onClick={() => setMobileCartOpen(false)}>Review cart ?</Link></section></div>}
+    <aside className="genie-history"><div className="history-top"><div><div className="eyebrow">YOUR GENIE</div><h2>Conversations</h2></div><button className="icon-button" title="Start a new chat" aria-label="Start a new chat" disabled={busy || voiceBusy} onClick={newConversation}><Plus size={18}/></button></div><button className="history-new" disabled={busy || voiceBusy} onClick={newConversation}><Plus size={16}/> <span>New chat</span></button><div className="history-date">RECENT</div><div className="history-list" aria-label="Past conversations">{historyLoading && <div className="history-empty">Loading chats…</div>}{!historyLoading && history.length === 0 && <div className="history-empty">Your past chats will appear here.</div>}{history.map(item => <div className={`history-item ${conversation === item.conversationId ? "active" : ""}`} key={item.conversationId}><button className="history-open" disabled={busy || voiceBusy} onClick={() => void openConversation(item.conversationId)}><strong>{item.title}</strong><small>{item.lastMessage}</small></button><button className="history-delete" disabled={busy || voiceBusy || deletingConversation === item.conversationId} aria-label={`Delete ${item.title}`} onClick={() => void removeConversation(item.conversationId)}>{deletingConversation === item.conversationId ? <LoaderCircle size={15} className="icon-spin"/> : <Trash2 size={15}/>}</button></div>)}</div>{historyError && <p className="history-error" role="alert">{historyError}</p>}<div className="history-tip"><span>✦</span><strong>A tip from Genie</strong><p>Tell me what you’re craving, what to avoid, and how much time you have.</p></div></aside>
+    <section className="chat-main"><div className="chat-header"><div className="genie-presence"><span className="genie-avatar">✦</span><div><strong>Your Genie</strong><span><i/> Here to help you find your happy</span></div></div><div className="chat-header-actions">{busy && <button className="icon-button" aria-label="Stop generation" onClick={stopGeneration}>■</button>}<button className="icon-button" title="Clear conversation" disabled={busy || voiceBusy} onClick={newConversation}>↻</button><button type="button" className="chat-cart" title="Open cart preview" aria-label={`Cart${cart?.items.length ? `, ${cart.items.reduce((sum, item) => sum + item.quantity, 0)} items` : ""}`} aria-expanded={mobileCartOpen} aria-controls="genie-cart-sheet" onClick={() => setMobileCartOpen(value => !value)}><ShoppingCart size={19} strokeWidth={2.2} aria-hidden="true"/>{cart?.items.length ? <b>{cart.items.reduce((sum, item) => sum + item.quantity, 0)}</b> : null}</button></div></div>{mobileCartOpen && <div className="cart-sheet-backdrop" onClick={() => setMobileCartOpen(false)}><section id="genie-cart-sheet" className="cart-sheet" role="dialog" aria-modal="true" aria-labelledby="genie-cart-title" onKeyDown={event => { if (event.key === "Escape") setMobileCartOpen(false); }} onClick={event => event.stopPropagation()}><button className="dialog-close" autoFocus aria-label="Close cart preview" onClick={() => setMobileCartOpen(false)}><X size={18}/></button><div className="eyebrow">YOUR ORDER</div><h2 id="genie-cart-title">Cart preview</h2>{cart?.items.length ? <>{cart.items.map(item => <div className="checkout-item" key={item.dishId}><span>{item.quantity}? {item.name}</span><b>{money(item.itemTotal)}</b></div>)}<div className="checkout-total"><span>Current total</span><strong>{money(cart.total)}</strong></div></> : <p>Your cart is empty. Tell Genie what sounds good.</p>}<Link href="/cart" className="button button-coral" onClick={() => setMobileCartOpen(false)}>Review cart ?</Link></section></div>}
       <div className="chat-scroll">{messages.length === 0 ? <div className="chat-welcome"><div className="welcome-spark">✦</div><div className="eyebrow">YOUR CRAVINGS. YOUR GENIE. YOUR RULES.</div><h1>What sounds<br/><em>good today?</em></h1><p>I know the local favourites, the comfort classics,<br className="desktop-break"/> and the places that just get you.</p><div className="chat-suggestions">{suggestions.map(prompt => <button onClick={() => void send(prompt)} key={prompt}><span>✧</span>{prompt}<b>↗</b></button>)}</div><div className="chat-hint">✦ Try “make it two” or “no peanuts, please” once we find something.</div></div> : <div className="chat-messages">{messages.map((message, index) => <div className={`message-row ${message.role}`} key={`${index}-${message.role}`}>{message.role === "assistant" && <span className="message-avatar">✦</span>}<div className="message-content">{message.traces?.length ? <div className="tool-traces" aria-label="Genie tool activity">{message.traces.map((trace, i) => <div className="tool-trace" key={`${trace.tool}-${i}`}><span className="trace-check">{trace.success ? "✓" : "!"}</span><span>{trace.tool.replaceAll("_", " ")}</span><span className="trace-status">{trace.success ? "Done" : trace.error || "Could not complete"}</span>{trace.latencyMs ? <small>{(trace.latencyMs / 1000).toFixed(1)}s</small> : null}</div>)}</div> : null}{message.cards?.filter(card => card.ok).map((card, cardIndex) => <div className="genie-result-card" key={`${card.tool}-${cardIndex}`}>
                 {card.result?.restaurants?.map(place => <Link className="genie-result-row" href={`/restaurants/${place.id}`} key={place.id}><span><strong>{place.name}</strong><small>{place.cuisine} ? ? {place.rating.toFixed(1)} ? {place.etaMinutes} min</small></span><b>{money(Math.round(place.deliveryFee * 100))}</b></Link>)}
                 {card.result?.dishes?.map(dish => <Link className="genie-result-row" href={`/restaurants/${card.result?.restaurant?.id || "restaurants"}`} key={dish.id}><span><strong>{dish.name}</strong><small>{dish.isVeg ? "Vegetarian" : "Non-vegetarian"}{dish.isJainFriendly ? " ? Jain friendly" : ""}{dish.allergens.length ? ` ? Allergens: ${dish.allergens.join(", ")}` : ""}</small></span><b>{money(Math.round(dish.price * 100))}</b></Link>)}
                 {card.tool === "view_cart" && <Link className="genie-result-row" href="/cart"><span><strong>{card.result?.items?.length ? `${card.result.items.length} cart items` : "Your cart is empty"}</strong><small>{card.result?.items?.map(item => `${item.quantity}? ${item.name}`).join(" ? ")}</small></span><b>{money(Math.round((card.result?.total || 0) * 100))}</b></Link>}
                 {(card.tool === "place_order" || card.tool === "track_order") && card.result?.orderId && <Link className="genie-result-row" href={`/orders/${card.result.orderId}`}><span><strong>Order {card.result.orderNumber || "details"}</strong><small>{card.result.status?.replaceAll("_", " ") || "View order status"}</small></span><b>Track order ?</b></Link>}
-              </div>)}<div className="message-bubble">{message.content}</div>{message.role === "assistant" && <button className="quiet-button" onClick={() => void speak(message.content)} aria-label={speaking ? "Pause Genie response" : "Play Genie response aloud"}>{speaking ? "Pause audio" : "Play aloud"}</button>}</div></div>)}{(busy || voiceBusy) && <div className="message-row assistant"><span className="message-avatar">✦</span><div className="message-bubble thinking"><i/><i/><i/> <span>{voiceBusy ? "Transcribing your message…" : "Thinking about what you’ll love…"}</span></div></div>}<div ref={end}/></div>}{error && <div className="chat-error" role="alert">{error}</div>}</div>
+              </div>)}<div className="message-bubble">{message.content}</div>{message.role === "assistant" && <button className="quiet-button speak-button" onClick={() => void speak(message.content)} aria-label={speechLoading ? "Generating speech" : speaking ? "Pause Genie response" : "Play Genie response aloud"} title={speechLoading ? "Generating speech" : speaking ? "Pause" : "Play aloud"} disabled={speechLoading}>{speechLoading ? <LoaderCircle size={17} className="icon-spin"/> : speaking ? <Pause size={17} fill="currentColor"/> : <Volume2 size={18}/>}</button>}</div></div>)}{(busy || voiceBusy) && <div className="message-row assistant"><span className="message-avatar">✦</span><div className="message-bubble thinking"><i/><i/><i/> <span>{voiceBusy ? "Transcribing your message…" : "Thinking about what you’ll love…"}</span></div></div>}<div ref={end}/></div>}{error && <div className="chat-error" role="alert">{error}</div>}</div>
       <div className="composer-wrap"><div className="composer"><textarea ref={input} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} placeholder="Tell me what you’re in the mood for…" rows={1} aria-label="Message Genie"/><div className="composer-tools"><span>✦ <span>Genie respects your saved food preferences.</span></span><div><button className={`composer-mic ${recording ? "recording" : ""}`} title={recording ? "Stop recording" : "Record a voice message"} aria-label={recording ? "Stop recording" : "Record a voice message"} disabled={voiceBusy || busy || askingMic} onClick={() => recording ? stopRecording() : void startRecording()}>{recording ? "■" : "◖"}</button>{askingMic && <span className="voice-progress" role="status">Requesting microphone?</span>}{recording && <span className="voice-progress" role="status"><i className="voice-wave">? ? ? ? ?</i> Recording ? {recordingSeconds}s</span>}{speaking && <span className="voice-progress" role="status">Speaking response?</span>}<button className="composer-send" disabled={busy || voiceBusy || recording || askingMic || !text.trim()} onClick={() => void send()} aria-label="Send message">↗</button></div></div></div>{voiceNote && <div className="chat-error" role="status">{voiceNote}</div>}<div className="composer-legal">Genie can make mistakes. Restaurant services check food safety and order details.</div></div>
     </section><aside className="chat-side"><div className="side-card side-cart-card"><div className="side-card-head"><div><div className="eyebrow">YOUR ORDER</div><h3>Cart preview</h3></div><Link href="/cart" className="round-link">↗</Link></div>{cart?.items.length ? <div className="cart-preview-content"><strong>{cart.items.reduce((sum, item) => sum + item.quantity, 0)} good things in your cart</strong>{cart.items.slice(0, 3).map(item => <div className="checkout-item" key={item.dishId}><span>{item.quantity}× {item.name}</span><b>{money(item.itemTotal)}</b></div>)}<div className="checkout-total"><span>Current total</span><strong>{money(cart.total)}</strong></div><Link href="/cart" className="text-link">Review your cart ↗</Link></div> : <div className="cart-preview-content"><div className="cart-bag">▱</div><strong>Your cart’s taking a little breather.</strong><p>When a craving turns into a plan, you’ll see it here.</p><Link href="/restaurants" className="text-link">Explore restaurants ↗</Link></div>}</div><div className="side-card genie-notes"><div className="eyebrow">THE GENIE PROMISE</div><h3>Good taste.<br/>Good <em>care.</em></h3><div className="promise-list"><span>✓ <b>Your food preferences are respected</b></span><span>✓ <b>Allergen checks happen server-side</b></span><span>✓ <b>You confirm before we order</b></span></div></div><div className="chat-side-footer">A little magic, a lot of good food. <span>✦</span></div></aside>
   </div>;

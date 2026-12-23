@@ -9,6 +9,7 @@ import { Dish, DishSchema } from '../menus/schemas/dish.schema';
 import { DietaryGuardService } from '../ai/guardrails/dietary-guard.service';
 import { AllergenGuardService } from '../ai/guardrails/allergen-guard.service';
 import { AuthModule } from '../auth/auth.module';
+import { RedisModule } from '../redis/redis.module';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { AuthModule } from '../auth/auth.module';
       { name: Dish.name, schema: DishSchema },
     ]),
     AuthModule,
+    RedisModule,
   ],
   controllers: [RestaurantsController],
   providers: [RestaurantsService, RestaurantsRepository, EtaEstimatorService, DietaryGuardService, AllergenGuardService],

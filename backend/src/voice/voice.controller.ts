@@ -1,5 +1,5 @@
-import { Body, Controller, Post, Req, Res, UseGuards, Logger, HttpCode } from '@nestjs/common';
-import { ApiBearerAuth, ApiTags, ApiOperation } from '@nestjs/swagger';
+import { Body, Controller, Post, Req, Res, UseGuards, Logger, HttpCode, Get, Delete, Param, NotFoundException } from '@nestjs/common';
+import { ApiBearerAuth, ApiTags, ApiOperation, ApiParam } from '@nestjs/swagger';
 import { AuthGuard } from '@nestjs/passport';
 import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { SarvamService } from './sarvam.service';
@@ -79,6 +79,37 @@ export class VoiceController {
   @HttpCode(200)
   async speak(@Body() dto: SpeakDto): Promise<{ audioBase64: string; format: string }> {
     return this.sarvam.synthesize(dto.text);
+  }
+
+  @Get('conversations')
+  @RateLimitScope('voice.conversations', 60, 60000)
+  async conversations(@Req() req: AuthedRequest) {
+    return this.agent.listConversations(req.user.userId);
+  }
+
+  @Get('conversations/:conversationId')
+  @RateLimitScope('voice.conversation', 60, 60000)
+  @ApiParam({ name: 'conversationId', type: String })
+  async conversation(@Req() req: AuthedRequest, @Param('conversationId') conversationId: string) {
+    const conversation = await this.agent.getConversation(conversationId, req.user.userId);
+    if (!conversation) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation not found.' });
+    return {
+      conversationId: conversation.conversationId,
+      title: conversation.title,
+      updatedAt: conversation.updatedAt ?? conversation.createdAt,
+      messages: conversation.messages
+        .filter((message) => message.role === 'user' || message.role === 'assistant')
+        .map(({ role, content, timestamp }) => ({ role, content, timestamp })),
+    };
+  }
+
+  @Delete('conversations/:conversationId')
+  @RateLimitScope('voice.conversation.delete', 30, 60000)
+  @ApiParam({ name: 'conversationId', type: String })
+  async deleteConversation(@Req() req: AuthedRequest, @Param('conversationId') conversationId: string) {
+    const deleted = await this.agent.deleteConversation(conversationId, req.user.userId);
+    if (!deleted) throw new NotFoundException({ code: 'CONVERSATION_NOT_FOUND', message: 'Conversation not found.' });
+    return { deleted: true };
   }
 
   @Post('chat')

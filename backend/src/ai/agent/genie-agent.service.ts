@@ -199,8 +199,27 @@ export class GenieAgentService {
         : 'Sorry, something went wrong processing your request.';
       this.logger.error(`Genie agent error: ${err instanceof Error ? err.message : err}`);
       await this.conversationService.setState(convo.conversationId, userId, 'ERROR');
+      await this.conversationService.appendMessage(convo.conversationId, userId, {
+        role: 'assistant',
+        content: msg,
+        timestamp: new Date(),
+      });
       return { conversationId: convo.conversationId, reply: msg, state: 'ERROR', toolTraces: [] };
     }
+  }
+
+  listConversations(userId: string) {
+    return this.conversationService.list(userId);
+  }
+
+  getConversation(conversationId: string, userId: string) {
+    return this.conversationService.get(conversationId, userId);
+  }
+
+  async deleteConversation(conversationId: string, userId: string): Promise<boolean> {
+    const deleted = await this.conversationService.delete(conversationId, userId);
+    if (deleted) this.pendingConfirmations.delete(conversationId);
+    return deleted;
   }
 
   private async decideState(intent: ParsedIntent, hasPending: boolean): Promise<AgentState> {

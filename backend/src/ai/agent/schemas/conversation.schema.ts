@@ -30,6 +30,9 @@ export class Conversation {
   @Prop({ type: String, required: true, unique: true })
   conversationId!: string;
 
+  @Prop({ type: String, trim: true, maxlength: 64 })
+  title?: string;
+
   @Prop({
     type: [
       {
@@ -59,4 +62,3 @@ export class Conversation {
 export type ConversationDocument = HydratedDocument<Conversation>;
 export const ConversationSchema = SchemaFactory.createForClass(Conversation);
 ConversationSchema.index({ userId: 1, updatedAt: -1 });
-ConversationSchema.index({ lastActivityAt: 1 }, { expireAfterSeconds: 86400 * 7 });

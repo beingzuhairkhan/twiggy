@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { API_URL, api, money, session } from "@/lib/api";
 import { PageTitle, Spinner } from "@/components/shell";
 
@@ -12,6 +13,7 @@ const statuses: Status[] = ["PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY
 const labels = ["Order placed", "Restaurant accepted", "Preparing your food", "On the way", "Delivered"];
 
 export default function Tracking() {
+  const queryClient = useQueryClient();
   const { id } = useParams<{ id: string }>();
   const [order, setOrder] = useState<Order | null>(null);
   const [error, setError] = useState("");
@@ -26,9 +28,10 @@ export default function Tracking() {
       const [tracking, details] = await Promise.all([api<{ status: Status; statusHistory: Order["statusHistory"]; estimatedDeliveryTime?: string }>(`/api/orders/${id}/tracking`), api<Order>(`/api/orders/${id}`)]);
       const next = { ...details, ...tracking };
       if (fromEvent && previous.current && previous.current !== next.status) setNotice(`Order update: ${next.status.replaceAll("_", " ")}`);
+      if (fromEvent) void queryClient.invalidateQueries({ queryKey: ["orders"] });
       previous.current = next.status; setOrder(next); setError("");
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Tracking is unavailable."); }
-  }, [id]);
+  }, [id, queryClient]);
 
   useEffect(() => {
     let live = true;

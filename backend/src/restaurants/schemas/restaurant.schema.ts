@@ -65,4 +65,6 @@ export const RestaurantSchema = SchemaFactory.createForClass(Restaurant);
 RestaurantSchema.index({ location: '2dsphere' });
 RestaurantSchema.index({ sourceId: 1 }, { unique: true, sparse: true });
 RestaurantSchema.index({ city: 1, cuisine: 1 });
+RestaurantSchema.index({ city: 1, isOpen: 1, rating: -1 });
+RestaurantSchema.index({ city: 1, deliveryFee: 1 });
 RestaurantSchema.index({ name: 'text', cuisine: 'text' });

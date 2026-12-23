@@ -1,9 +1,8 @@
-import { BadRequestException, Controller, Get, Query, Param, NotFoundException, UseGuards, Req } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Query, Param, UseGuards, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiParam, ApiTags, ApiOperation } from '@nestjs/swagger';
 import { IsOptional, IsString, IsNumber, IsBoolean, IsArray, IsInt, Min, Max, IsIn, MaxLength } from 'class-validator';
 import { AuthGuard } from '@nestjs/passport';
 import { RestaurantsService } from './restaurants.service';
-import { RestaurantsRepository } from './restaurants.repository';
 import { AuthedRequest } from '../auth/guards/authed-request.interface';
 import { UsersService } from '../users/users.service';
 import { RateLimitScope } from '../common/guards/rate-limit.guard';
@@ -38,7 +37,6 @@ export class RestaurantMenuQueryDto extends RestaurantSearchQueryDto {
 export class RestaurantsController {
   constructor(
     private readonly restaurantsService: RestaurantsService,
-    private readonly repository: RestaurantsRepository,
     private readonly usersService: UsersService,
   ) {}
 
@@ -62,6 +60,22 @@ export class RestaurantsController {
     });
   }
 
+  @Get('categories')
+  @RateLimitScope('restaurants.categories', 60, 60000)
+  async categories() {
+    return this.restaurantsService.getCategories();
+  }
+
+  @Get('discover')
+  @RateLimitScope('restaurants.discover', 30, 60000)
+  async discover(@Req() req: AuthedRequest) {
+    const user = await this.usersService.getProfile(req.user.userId);
+    return this.restaurantsService.getDiscover({
+      dietaryPreference: user.dietaryPreference,
+      allergens: user.allergens,
+    });
+  }
+
   @Get(':id')
   @RateLimitScope('restaurants.detail', 60, 60000)
   @ApiParam({ name: 'id', type: String })
@@ -69,33 +83,26 @@ export class RestaurantsController {
     return this.restaurantsService.getById(id, this.deliveryLocation(query));
   }
 
+  @Get(':id/menu/categories')
+  @RateLimitScope('restaurants.menu.categories', 60, 60000)
+  @ApiParam({ name: 'id', type: String })
+  async menuCategories(@Req() req: AuthedRequest, @Param('id') id: string) {
+    const user = await this.usersService.getProfile(req.user.userId);
+    return this.restaurantsService.getMenuCategories(id, {
+      dietaryPreference: user.dietaryPreference,
+      allergens: user.allergens,
+    });
+  }
+
   @Get(':id/menu')
   @RateLimitScope('restaurants.menu', 60, 60000)
   @ApiParam({ name: 'id', type: String })
   async menu(@Req() req: AuthedRequest, @Param('id') id: string, @Query() query: RestaurantMenuQueryDto) {
-    const restaurant = await this.restaurantsService.getById(id, this.deliveryLocation(query));
-    if (!restaurant) {
-      throw new NotFoundException({ code: 'RESTAURANT_NOT_FOUND' });
-    }
     const user = await this.usersService.getProfile(req.user.userId);
-    const dishes = await this.repository.findDishesForRestaurant(id, {
-      category: query.category,
-      maxPrice: query.maxPrice,
-      vegOnly: query.vegOnly,
-    });
-    const safeDishes = await this.repository.filterDishesForProfile(dishes, {
+    return this.restaurantsService.getMenu(id, query, {
       dietaryPreference: user.dietaryPreference,
       allergens: user.allergens,
     });
-    const page = query.page ?? 1;
-    const limit = query.limit ?? 20;
-    return {
-      restaurant,
-      dishes: safeDishes.slice((page - 1) * limit, page * limit),
-      total: safeDishes.length,
-      page,
-      limit,
-    };
   }
 
   private deliveryLocation(query: { deliveryLat?: number; deliveryLng?: number }) {

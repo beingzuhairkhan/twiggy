@@ -32,6 +32,16 @@ function canonicalAllergen(value: string): string {
   return ALLERGEN_ALIASES[normalized] ?? normalized;
 }
 
+function allergenQueryValues(values: string[]): string[] {
+  const canonical = values.map(canonicalAllergen);
+  return [...new Set(canonical.flatMap((value) => [
+    value,
+    ...Object.entries(ALLERGEN_ALIASES)
+      .filter(([, target]) => target === value)
+      .map(([alias]) => alias),
+  ]))];
+}
+
 @Injectable()
 export class RestaurantsRepository {
   constructor(
@@ -71,10 +81,6 @@ export class RestaurantsRepository {
       dishQuery.spiceLevel = { $lte: filters.maxSpiceLevel };
       needsDishJoin = true;
     }
-    if (filters.excludeAllergens && filters.excludeAllergens.length > 0) {
-      dishQuery.allergens = { $nin: filters.excludeAllergens.map(canonicalAllergen) };
-      needsDishJoin = true;
-    }
     if (profile?.dietaryPreference) {
       if (profile.dietaryPreference === 'veg' || profile.dietaryPreference === 'jain') {
         dishQuery.isVeg = true;
@@ -90,9 +96,12 @@ export class RestaurantsRepository {
         needsDishJoin = true;
       }
     }
-    if (profile?.allergens && profile.allergens.length > 0) {
-      const normalized = profile.allergens.map(canonicalAllergen);
-      dishQuery.allergens = { ...(dishQuery.allergens as object ?? {}), $nin: normalized };
+    const excludedAllergens = [...(filters.excludeAllergens ?? []), ...(profile?.allergens ?? [])];
+    if (excludedAllergens.length > 0) {
+      dishQuery.allergens = { $nin: allergenQueryValues(excludedAllergens) };
+      if (excludedAllergens.some((allergen) => canonicalAllergen(allergen) === 'eggs')) {
+        dishQuery.containsEgg = { $ne: true };
+      }
       needsDishJoin = true;
     }
 
@@ -111,7 +120,10 @@ export class RestaurantsRepository {
           ? { name: 1 }
           : { rating: -1 };
 
-    let restaurantQuery = this.restaurantModel.find(query).sort(sort);
+    let restaurantQuery = this.restaurantModel
+      .find(query)
+      .select('name description cuisine city address rating isOpen openingHours deliveryFee minimumOrderAmount averagePreparationTime location deliveryRadius')
+      .sort(sort);
     if (options.paginate !== false) {
       restaurantQuery = restaurantQuery.skip(offset).limit(limit);
     }
@@ -121,19 +133,77 @@ export class RestaurantsRepository {
 
   async findById(id: string): Promise<RestaurantDocument | null> {
     if (!Types.ObjectId.isValid(id)) return null;
-    return this.restaurantModel.findById(id);
+    return this.restaurantModel
+      .findById(id)
+      .select('name description cuisine city address rating isOpen openingHours deliveryFee minimumOrderAmount averagePreparationTime location deliveryRadius');
+  }
+
+  async findCuisines(): Promise<string[]> {
+    return (await this.restaurantModel.distinct('cuisine')).sort();
   }
 
   async findDishesForRestaurant(
     restaurantId: string,
     opts: { category?: string; maxPrice?: number; vegOnly?: boolean } = {},
   ): Promise<DishDocument[]> {
-    if (!Types.ObjectId.isValid(restaurantId)) return [];
-    const query: FilterQuery<Dish> = { restaurantId: new Types.ObjectId(restaurantId), isAvailable: true };
+    const query = this.buildDishQuery(restaurantId, opts);
+    if (!query) return [];
+    return this.dishModel.find(query).sort({ category: 1, rating: -1 });
+  }
+
+  async findDishesPageForRestaurant(
+    restaurantId: string,
+    opts: {
+      category?: string;
+      maxPrice?: number;
+      vegOnly?: boolean;
+      dietaryPreference?: string;
+      allergens?: string[];
+      page: number;
+      limit: number;
+    },
+  ): Promise<{ items: DishDocument[]; total: number }> {
+    const query = this.buildDishQuery(restaurantId, opts);
+    if (!query) return { items: [], total: 0 };
+    const offset = (opts.page - 1) * opts.limit;
+    const fields = 'sourceId restaurantId name description cuisine price isVeg isJainFriendly containsEgg containsMeat containsFish spiceLevel allergens preparationTime rating isAvailable category imageUrl createdAt updatedAt __v';
+    const [items, total] = await Promise.all([
+      this.dishModel.find(query).select(fields).sort({ category: 1, rating: -1 }).skip(offset).limit(opts.limit),
+      this.dishModel.countDocuments(query),
+    ]);
+    return { items, total };
+  }
+
+  async findDishCategoriesForRestaurant(
+    restaurantId: string,
+    profile: { dietaryPreference?: string; allergens?: string[] },
+  ): Promise<string[]> {
+    const query = this.buildDishQuery(restaurantId, profile);
+    if (!query) return [];
+    const categories = await this.dishModel.distinct('category', query);
+    return categories.filter((category): category is string => typeof category === 'string' && category.length > 0).sort();
+  }
+
+  private buildDishQuery(
+    restaurantId: string,
+    opts: { category?: string; maxPrice?: number; vegOnly?: boolean; dietaryPreference?: string; allergens?: string[] },
+  ): FilterQuery<Dish> | null {
+    if (!Types.ObjectId.isValid(restaurantId)) return null;
+    const query: FilterQuery<Dish> = { restaurantId: new Types.ObjectId(restaurantId) };
     if (opts.category) query.category = opts.category;
     if (opts.maxPrice !== undefined) query.price = { $lte: opts.maxPrice };
-    if (opts.vegOnly) query.isVeg = true;
-    return this.dishModel.find(query).sort({ category: 1, rating: -1 });
+    if (opts.vegOnly || opts.dietaryPreference === 'veg' || opts.dietaryPreference === 'jain') query.isVeg = true;
+    if (opts.dietaryPreference === 'jain') query.isJainFriendly = true;
+    if (opts.dietaryPreference === 'eggetarian' && !opts.vegOnly) {
+      query.$or = [{ isVeg: true }, { containsEgg: true, containsMeat: false, containsFish: false }];
+    }
+    if (opts.allergens?.length) {
+      query.allergens = { $nin: allergenQueryValues(opts.allergens) };
+      if (opts.allergens.some((allergen) => canonicalAllergen(allergen) === 'eggs')) {
+        query.containsEgg = { $ne: true };
+      }
+    }
+    return query;
   }
 
   async findDishById(id: string): Promise<DishDocument | null> {

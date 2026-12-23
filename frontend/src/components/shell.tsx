@@ -2,13 +2,19 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ShoppingCart } from "lucide-react";
+import { ChevronDown, Clock3, Compass, Heart, MapPin, Settings2, ShoppingCart, Sparkles, Store, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ApiError, api, session, type Cart, type User } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth.store";
 import { useCartStore } from "@/stores/cart.store";
 
-const nav = [["Discover", "/", "✳"], ["AI Genie", "/genie", "✦"], ["Restaurants", "/restaurants", "⌕"], ["Favorites", "/favorites", "♡"], ["My orders", "/orders", "◷"]];
+const nav = [
+  { label: "Discover", href: "/", Icon: Compass },
+  { label: "AI Genie", href: "/genie", Icon: Sparkles },
+  { label: "Restaurants", href: "/restaurants", Icon: Store },
+  { label: "Favorites", href: "/favorites", Icon: Heart },
+  { label: "My orders", href: "/orders", Icon: Clock3 },
+];
 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
@@ -66,12 +72,12 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <aside className="sidebar">
       <Link className="brand" href="/"><span className="brand-mark">t</span><span>twiggy<span className="brand-light">genie</span></span></Link>
       <div className="side-caption">YOUR TABLE</div>
-      <nav className="side-nav">{nav.map(([label, href, icon]) => <Link key={href} href={href} className={`nav-item ${path === href || (href !== "/" && path.startsWith(href)) ? "active" : ""}`}><span className="nav-icon">{icon}</span>{label}{label === "AI Genie" && <span className="new-pill">AI</span>}</Link>)}</nav>
-      <div className="side-bottom"><div className="side-caption">ACCOUNT</div><Link className={`nav-item ${path === "/profile" ? "active" : ""}`} href="/profile"><span className="nav-icon">◉</span>Profile</Link><Link className="nav-item" href="/settings"><span className="nav-icon">⚙</span>Settings</Link><div className="side-promo"><span className="promo-spark">✧</span><strong>A little magic<br/>goes a long way.</strong><span>Let Genie find your next favourite.</span><Link href="/genie">Talk to Genie <span>↗</span></Link></div>
+      <nav className="side-nav">{nav.map(({ label, href, Icon }) => <Link key={href} href={href} className={`nav-item ${path === href || (href !== "/" && path.startsWith(href)) ? "active" : ""}`}><span className="nav-icon"><Icon size={18} strokeWidth={2.2} aria-hidden="true"/></span>{label}{label === "AI Genie" && <span className="new-pill">AI</span>}</Link>)}</nav>
+      <div className="side-bottom"><div className="side-caption">ACCOUNT</div><Link className={`nav-item ${path === "/profile" ? "active" : ""}`} href="/profile"><span className="nav-icon"><UserRound size={18} strokeWidth={2.2} aria-hidden="true"/></span>Profile</Link><Link className="nav-item" href="/settings"><span className="nav-icon"><Settings2 size={18} strokeWidth={2.2} aria-hidden="true"/></span>Settings</Link><div className="side-promo"><span className="promo-spark">✧</span><strong>A little magic<br/>goes a long way.</strong><span>Let Genie find your next favourite.</span><Link href="/genie">Talk to Genie <span>↗</span></Link></div>
       {ready && <div className="account-row">{user ? <><div className="avatar">{user.name.slice(0, 1).toUpperCase()}</div><div className="account-copy"><strong>{user.name}</strong><span>{user.email}</span></div><button className="icon-button tiny" aria-label="Sign out" onClick={logout}>↗</button></> : <><div className="avatar ghost">✦</div><div className="account-copy"><strong>Your account</strong><span>Sign in to get started</span></div><Link className="login-mini" href="/login">Log in</Link></>}</div>}</div>
     </aside>
-    <main className="main-shell"><header className="topbar"><div className="location"><span className="pin">⌖</span><div><span className="top-label">DELIVERING TO</span><strong>{user?.city || deliveryCity || "Bengaluru"} <span className="chevron">⌄</span></strong></div></div><div className="top-actions"><Link href="/search" className="top-search"><span>⌕</span><span>Search restaurants and cuisines...</span><kbd>⌘ K</kbd></Link><Link href="/cart" className="cart-button"><ShoppingCart size={19} strokeWidth={1.9} aria-hidden="true"/> Cart {count > 0 && <b>{count}</b>}</Link>{user ? <Link href="/profile" className="top-avatar">{user.name.slice(0,1).toUpperCase()}</Link> : <Link href="/login" className="button button-dark button-small">Sign in</Link>}</div></header><div className="page-content">{children}</div></main>
-    <nav className="mobile-nav">{nav.slice(0,4).map(([label, href, icon]) => <Link key={href} href={href} className={path === href ? "selected" : ""}><span>{icon}</span>{label}</Link>)}<Link href="/cart" className={path === "/cart" ? "selected" : ""}><span className="mobile-cart-icon"><ShoppingCart size={18} strokeWidth={1.9} aria-hidden="true"/>{count > 0 && <i>{count}</i>}</span>Cart</Link></nav>
+    <main className="main-shell"><header className="topbar"><div className="location"><MapPin className="pin" size={18} strokeWidth={2.4} aria-hidden="true"/><div><span className="top-label">DELIVERING TO</span><button className="location-value" type="button" aria-label="Delivery location"><strong>{user?.city || deliveryCity || "Bengaluru"}</strong><ChevronDown size={14} strokeWidth={2.3} aria-hidden="true"/></button></div></div><div className="top-actions"><Link href="/cart" className="cart-button" aria-label={`Cart${count > 0 ? `, ${count} items` : ""}`}><ShoppingCart size={21} strokeWidth={2.2} aria-hidden="true"/>{count > 0 && <b>{count}</b>}</Link>{user ? <Link href="/profile" className="top-avatar">{user.name.slice(0,1).toUpperCase()}</Link> : <Link href="/login" className="button button-dark button-small">Sign in</Link>}</div></header><div className="page-content">{children}</div></main>
+    <nav className="mobile-nav">{nav.slice(0,4).map(({ label, href, Icon }) => <Link key={href} href={href} className={path === href ? "selected" : ""}><span><Icon size={18} strokeWidth={2.2} aria-hidden="true"/></span>{label}</Link>)}<Link href="/cart" className={path === "/cart" ? "selected" : ""} aria-label={`Cart${count > 0 ? `, ${count} items` : ""}`}><span className="mobile-cart-icon"><ShoppingCart size={18} strokeWidth={2.2} aria-hidden="true"/>{count > 0 && <i>{count}</i>}</span></Link></nav>
   </div>;
 }
 

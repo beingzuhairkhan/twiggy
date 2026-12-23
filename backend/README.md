@@ -16,10 +16,10 @@ In local development Redis may be unavailable: the service logs degraded operati
 
 - `POST /api/auth/signup`, `/api/auth/login`, `/api/auth/refresh`, `/api/auth/logout`, `GET /api/auth/me`
 - `GET/PATCH /api/users/profile`
-- Restaurants/search/menu, dishes, cart, and orders are under `/api`; authenticated routes derive user identity from the access token.
+- Restaurants/search/menu, dishes, cart, and orders are under `/api`; authenticated routes derive user identity from the access token. Restaurant discovery and cuisine lists are available at `/api/restaurants/discover` and `/api/restaurants/categories`.
 - `POST /api/eval/token` accepts `{ diet, allergens, city, budget }` and returns `{ token }`. It creates an isolated evaluation profile and is disabled in production unless explicitly enabled.
 - `POST /mcp` is Streamable HTTP MCP. Send `Authorization: Bearer <access-token>`. Eight tools are registered: search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order, cancel_order.
-- `POST /api/voice/transcribe`, `/api/voice/speak`, and `/api/voice/chat` use the Sarvam adapter and the same order guardrails.
+- `POST /api/voice/transcribe`, `/api/voice/speak`, and `/api/voice/chat` use the Sarvam adapter and the same order guardrails. Authenticated chat history supports `GET /api/voice/conversations`, `GET /api/voice/conversations/:id`, and `DELETE /api/voice/conversations/:id`.
 - `GET /api/events/stream` streams authenticated, user-scoped events over SSE; send the access token in the `Authorization` header (for example, with `fetch` streaming).
 - `GET /health`, `/health/live`, and `/health/ready`; Swagger UI is `/api/docs`.
 
@@ -35,6 +35,8 @@ Place the dataset directory at `../twiggy_genie_v1` or set `TWIGGY_DATASET_DIR`.
 - `npm run seed`: import/upsert data and verify persisted counts.
 - `npm run seed:reset`: replace the source-ID records with the validated dataset.
 - `npm run migrate:cart-index`: run once against an existing database before using carts; replaces the legacy one-cart-per-user index with one active cart per user.
+- `npm run migrate:catalog-indexes`: create the restaurant and dish indexes used by the optimized search and menu queries.
+- `npm run migrate:conversation-history`: remove the legacy seven-day conversation TTL index so saved chats persist.
 
 Validation does not invent or substitute demo rows. Seed commands need MongoDB; seed reports identify source validation, imported counts, verification counts, and errors separately.
 

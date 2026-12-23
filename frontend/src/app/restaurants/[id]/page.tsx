@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, money, type Cart, type Dish, type Restaurant } from "@/lib/api";
 import { FavoriteButton } from "@/components/favorite-button";
 import { PageTitle, Spinner } from "@/components/shell";
@@ -13,6 +13,7 @@ type MenuResponse = { restaurant: Restaurant; dishes: Dish[]; total: number; pag
 const PAGE_SIZE = 30;
 
 export default function RestaurantDetail() {
+  const queryClient = useQueryClient();
   const { id } = useParams<{ id: string }>();
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
@@ -25,7 +26,7 @@ export default function RestaurantDetail() {
   const [notice, setNotice] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const menuQuery = useQuery({ queryKey: ["menu", id, page, category], queryFn: ({ signal }) => api<MenuResponse>(`/api/restaurants/${encodeURIComponent(id)}/menu?page=${page}&limit=${PAGE_SIZE}${category ? `&category=${encodeURIComponent(category)}` : ""}`, { signal }), staleTime: 30_000 });
-  const categoriesQuery = useQuery({ queryKey: ["menu-categories", id], queryFn: async ({ signal }) => { const first = await api<MenuResponse>(`/api/restaurants/${encodeURIComponent(id)}/menu?page=1&limit=50`, { signal }); const pages = Math.ceil(first.total / 50); const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, index) => api<MenuResponse>(`/api/restaurants/${encodeURIComponent(id)}/menu?page=${index + 2}&limit=50`, { signal }))); return [...new Set([first, ...rest].flatMap(result => result.dishes.map(dish => dish.category).filter((value): value is string => Boolean(value))))].sort((a, b) => a.localeCompare(b)); }, staleTime: 60_000 });
+  const categoriesQuery = useQuery({ queryKey: ["menu-categories", id], queryFn: ({ signal }) => api<string[]>(`/api/restaurants/${encodeURIComponent(id)}/menu/categories`, { signal }), staleTime: 60_000 });
   const restaurant = menuQuery.data?.restaurant ?? null;
   const dishes = menuQuery.data?.dishes ?? [];
   const total = menuQuery.data?.total ?? 0;
@@ -40,6 +41,7 @@ export default function RestaurantDetail() {
     setAdding(true); setNotice("");
     try {
       await api<Cart>("/api/cart/items", { method: "POST", body: JSON.stringify({ dishId: dish._id, quantity: count, customizations: { ...(spice ? { spice } : {}), ...(instructions.trim() ? { instructions: instructions.trim().slice(0, 160) } : {}) } }) });
+      await queryClient.invalidateQueries({ queryKey: ["cart"] });
       window.dispatchEvent(new Event("twiggy:cart")); setNotice(`${count} × ${dish.name} added to your cart.`); setSelected(null);
     } catch (cause) { setNotice(cause instanceof Error ? cause.message : "Could not add this dish."); }
     finally { setAdding(false); }

@@ -23,7 +23,7 @@ export class ConversationService {
     }
     return this.conversationModel.create({
       userId: new Types.ObjectId(userId),
-      conversationId: conversationId ?? randomUUID(),
+      conversationId: randomUUID(),
       messages: [],
       agentState: 'IDLE',
       lastActivityAt: new Date(),
@@ -32,8 +32,9 @@ export class ConversationService {
 
   async appendMessage(conversationId: string, userId: string, message: ConversationMessage): Promise<void> {
     const maxMessages = getEnvNumber(this.config, 'MAX_CONVERSATION_MESSAGES', 60);
-    await this.conversationModel.updateOne(
-      { conversationId, userId: new Types.ObjectId(userId) },
+    const filter = { conversationId, userId: new Types.ObjectId(userId) };
+    const writes = [this.conversationModel.updateOne(
+      filter,
       {
         $push: {
           messages: {
@@ -43,7 +44,72 @@ export class ConversationService {
         },
         $set: { lastActivityAt: new Date() },
       },
-    );
+    )];
+    if (message.role === 'user') {
+      writes.push(this.conversationModel.updateOne(
+        { ...filter, $or: [{ title: { $exists: false } }, { title: null }, { title: '' }] },
+        { $set: { title: this.titleFrom(message.content) } },
+      ));
+    }
+    await Promise.all(writes);
+  }
+
+  async list(userId: string, limit = 30) {
+    const conversations = await this.conversationModel.aggregate<{
+      conversationId: string;
+      title?: string;
+      firstUserMessage?: ConversationMessage;
+      lastMessage?: ConversationMessage;
+      updatedAt?: Date;
+      createdAt?: Date;
+    }>([
+      { $match: { userId: new Types.ObjectId(userId) } },
+      { $sort: { updatedAt: -1 } },
+      { $limit: Math.min(Math.max(limit, 1), 50) },
+      {
+        $project: {
+          conversationId: 1,
+          title: 1,
+          updatedAt: 1,
+          createdAt: 1,
+          firstUserMessage: {
+            $arrayElemAt: [
+              {
+                $filter: {
+                  input: { $ifNull: ['$messages', []] },
+                  as: 'message',
+                  cond: { $eq: ['$$message.role', 'user'] },
+                },
+              },
+              0,
+            ],
+          },
+          lastMessage: { $arrayElemAt: [{ $ifNull: ['$messages', []] }, -1] },
+        },
+      },
+    ]);
+    return conversations.map((conversation) => {
+      return {
+        conversationId: conversation.conversationId,
+        title: conversation.title || this.titleFrom(conversation.firstUserMessage?.content ?? ''),
+        lastMessage: conversation.lastMessage?.content ?? '',
+        updatedAt: conversation.updatedAt ?? conversation.createdAt,
+      };
+    });
+  }
+
+  async get(conversationId: string, userId: string) {
+    return this.conversationModel
+      .findOne({ conversationId, userId: new Types.ObjectId(userId) })
+      .select('conversationId title messages updatedAt createdAt');
+  }
+
+  async delete(conversationId: string, userId: string): Promise<boolean> {
+    const result = await this.conversationModel.deleteOne({
+      conversationId,
+      userId: new Types.ObjectId(userId),
+    });
+    return result.deletedCount === 1;
   }
 
   async setState(conversationId: string, userId: string, state: AgentStateName): Promise<void> {
@@ -71,5 +137,10 @@ export class ConversationService {
       ? `[Earlier conversation: ${older.length} messages. Topics mentioned: ${Array.from(new Set(older.filter((m) => m.role === 'user').map((m) => m.content.slice(0, 40)).slice(0, 5))).join(' | ')}]\n`
       : '';
     return summary + recent.map((m) => `${m.role}: ${m.content}`).join('\n');
+  }
+
+  private titleFrom(content: string): string {
+    const title = content.trim().replace(/\s+/g, ' ');
+    return title.length > 64 ? `${title.slice(0, 61)}...` : title || 'New chat';
   }
 }
