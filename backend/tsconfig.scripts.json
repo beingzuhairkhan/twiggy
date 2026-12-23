@@ -4,6 +4,6 @@
     "outDir": "./dist-scripts",
     "rootDir": "."
   },
-  "include": ["src/**/*", "scripts/run-evaluations.ts"],
+  "include": ["src/**/*", "scripts/run-evaluations.ts", "scripts/migrate-cart-index.ts"],
   "exclude": ["node_modules", "test", "dist", "dist-scripts"]
 }

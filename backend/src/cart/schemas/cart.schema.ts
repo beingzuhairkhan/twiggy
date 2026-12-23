@@ -25,7 +25,7 @@ export interface CartItem {
 
 @Schema({ collection: 'carts', timestamps: true })
 export class Cart {
-  @Prop({ type: Types.ObjectId, required: true, unique: true, index: true })
+  @Prop({ type: Types.ObjectId, required: true })
   userId!: Types.ObjectId;
 
   @Prop({ type: Types.ObjectId, ref: 'Restaurant' })
@@ -75,3 +75,11 @@ export class Cart {
 export type CartDocument = HydratedDocument<Cart>;
 export const CartSchema = SchemaFactory.createForClass(Cart);
 CartSchema.index({ userId: 1, status: 1 });
+CartSchema.index(
+  { userId: 1 },
+  {
+    name: 'userId_1_active',
+    unique: true,
+    partialFilterExpression: { status: CartStatus.ACTIVE },
+  },
+);

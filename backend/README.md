@@ -34,6 +34,7 @@ Place the dataset directory at `../twiggy_genie_v1` or set `TWIGGY_DATASET_DIR`.
 - `npm run seed:validate`: validate source data and verify database counts without writing.
 - `npm run seed`: import/upsert data and verify persisted counts.
 - `npm run seed:reset`: replace the source-ID records with the validated dataset.
+- `npm run migrate:cart-index`: run once against an existing database before using carts; replaces the legacy one-cart-per-user index with one active cart per user.
 
 Validation does not invent or substitute demo rows. Seed commands need MongoDB; seed reports identify source validation, imported counts, verification counts, and errors separately.
 

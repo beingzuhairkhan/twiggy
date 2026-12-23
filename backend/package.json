@@ -17,6 +17,7 @@
     "seed": "tsx scripts/seed-dataset.ts",
     "seed:reset": "tsx scripts/seed-dataset.ts --reset",
     "seed:validate": "tsx scripts/seed-dataset.ts --validate-only",
+    "migrate:cart-index": "tsx scripts/migrate-cart-index.ts",
     "create-test-user": "tsx scripts/create-test-user.ts",
     "run-evaluations": "tsc -p tsconfig.scripts.json && node dist-scripts/scripts/run-evaluations.js"
   },
