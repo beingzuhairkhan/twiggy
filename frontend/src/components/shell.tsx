@@ -1,0 +1,54 @@
+"use client";
+
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { api, session, type Cart, type User } from "@/lib/api";
+import { useAuthStore } from "@/stores/auth.store";
+import { useCartStore } from "@/stores/cart.store";
+
+const nav = [["Discover", "/", "✳"], ["AI Genie", "/genie", "✦"], ["Restaurants", "/restaurants", "⌕"], ["Favorites", "/favorites", "♡"], ["My orders", "/orders", "◷"]];
+
+export function Shell({ children }: { children: React.ReactNode }) {
+  const path = usePathname();
+  const router = useRouter();
+  const user = useAuthStore(state => state.user);
+  const syncUser = useAuthStore(state => state.sync);
+  const setCart = useCartStore(state => state.setCart);
+  const clearCart = useCartStore(state => state.clear);
+  const [count, setCount] = useState(0);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const sync = async () => {
+      setReady(true);
+      if (!session.access) { syncUser(null); clearCart(); setCount(0); if (/^\/(genie|restaurants|search|cart|checkout|orders|favorites|profile|settings|onboarding)(\/|$)/.test(path)) router.replace(`/login?next=${encodeURIComponent(path)}`); return; }
+      try {
+        const [me, cart] = await Promise.all([api<User>("/api/auth/me"), api<Cart>("/api/cart")]);
+        syncUser(me); setCart(cart); setCount(cart?.items.reduce((n, item) => n + item.quantity, 0) ?? 0);
+      } catch { session.clear(); syncUser(null); clearCart(); setCount(0); if (/^\/(genie|restaurants|search|cart|checkout|orders|favorites|profile|settings|onboarding)(\/|$)/.test(path)) router.replace(`/login?next=${encodeURIComponent(path)}`); }
+    };
+    void sync();
+    window.addEventListener("twiggy:auth", sync);
+    window.addEventListener("twiggy:cart", sync);
+    return () => { window.removeEventListener("twiggy:auth", sync); window.removeEventListener("twiggy:cart", sync); };
+  }, [path, router, syncUser, setCart, clearCart]);
+  if (path === "/login" || path === "/signup" || path === "/onboarding") return <>{children}</>;
+  const logout = async () => {
+    try { await api("/api/auth/logout", { method: "POST", body: JSON.stringify({ refreshToken: session.refresh }) }, false); } catch {}
+    session.clear(); router.push("/");
+  };
+  return <div className="app-frame">
+    <aside className="sidebar">
+      <Link className="brand" href="/"><span className="brand-mark">t</span><span>twiggy<span className="brand-light">genie</span></span></Link>
+      <div className="side-caption">YOUR TABLE</div>
+      <nav className="side-nav">{nav.map(([label, href, icon]) => <Link key={href} href={href} className={`nav-item ${path === href || (href !== "/" && path.startsWith(href)) ? "active" : ""}`}><span className="nav-icon">{icon}</span>{label}{label === "AI Genie" && <span className="new-pill">AI</span>}</Link>)}</nav>
+      <div className="side-bottom"><div className="side-caption">ACCOUNT</div><Link className={`nav-item ${path === "/profile" ? "active" : ""}`} href="/profile"><span className="nav-icon">◉</span>Profile</Link><Link className="nav-item" href="/settings"><span className="nav-icon">⚙</span>Settings</Link><div className="side-promo"><span className="promo-spark">✧</span><strong>A little magic<br/>goes a long way.</strong><span>Let Genie find your next favourite.</span><Link href="/genie">Talk to Genie <span>↗</span></Link></div>
+      {ready && <div className="account-row">{user ? <><div className="avatar">{user.name.slice(0, 1).toUpperCase()}</div><div className="account-copy"><strong>{user.name}</strong><span>{user.email}</span></div><button className="icon-button tiny" aria-label="Sign out" onClick={logout}>↗</button></> : <><div className="avatar ghost">✦</div><div className="account-copy"><strong>Your account</strong><span>Sign in to get started</span></div><Link className="login-mini" href="/login">Log in</Link></>}</div>}</div>
+    </aside>
+    <main className="main-shell"><header className="topbar"><div className="location"><span className="pin">⌖</span><div><span className="top-label">DELIVERING TO</span><strong>{user?.city || "Bengaluru"} <span className="chevron">⌄</span></strong></div></div><div className="top-actions"><Link href="/search" className="top-search"><span>⌕</span><span>Search restaurants and cuisines...</span><kbd>⌘ K</kbd></Link><Link href="/cart" className="cart-button"><span>▱</span> Cart {count > 0 && <b>{count}</b>}</Link>{user ? <Link href="/profile" className="top-avatar">{user.name.slice(0,1).toUpperCase()}</Link> : <Link href="/login" className="button button-dark button-small">Sign in</Link>}</div></header><div className="page-content">{children}</div></main>
+    <nav className="mobile-nav">{nav.slice(0,4).map(([label, href, icon]) => <Link key={href} href={href} className={path === href ? "selected" : ""}><span>{icon}</span>{label}</Link>)}<Link href="/cart" className={path === "/cart" ? "selected" : ""}><span>▱{count > 0 && <i>{count}</i>}</span>Cart</Link></nav>
+  </div>;
+}
+
+export function PageTitle({ eyebrow, title, subtitle, action }: { eyebrow?: string; title: string; subtitle?: string; action?: React.ReactNode }) { return <div className="page-title-row"><div>{eyebrow && <div className="eyebrow">{eyebrow}</div>}<h1>{title}</h1>{subtitle && <p>{subtitle}</p>}</div>{action}</div>; }
+export function Spinner() { return <span className="spinner" aria-label="Loading" />; }

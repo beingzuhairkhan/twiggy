@@ -1,0 +1,165 @@
+﻿"use client";
+
+import Link from "next/link";
+import { Suspense } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { API_URL, api, money, session, type Cart } from "@/lib/api";
+import { useGenieStore } from "@/stores/genie.store";
+import { useUIStore } from "@/stores/ui.store";
+
+type Trace = { id?: string; tool: string; status?: "running" | "completed" | "failed"; success?: boolean; latencyMs?: number; error?: string };
+type GenieResult = { tool: string; ok: boolean; result?: { restaurants?: { id: string; name: string; cuisine: string; rating: number; etaMinutes: number; deliveryFee: number }[]; dishes?: { id: string; name: string; price: number; isVeg: boolean; isJainFriendly: boolean; allergens: string[] }[]; restaurant?: { id: string; name: string }; items?: { dishId: string; name: string; quantity: number; itemTotal: number }[]; total?: number; orderId?: string; orderNumber?: string; status?: string } };
+type Message = { role: "user" | "assistant"; content: string; traces?: Trace[]; cards?: GenieResult[] };
+const CHAT_KEY = "twiggy_current_chat_v1";
+const chatStorageKey = () => `${CHAT_KEY}_${session.owner ?? "signed_out"}`;
+
+const suggestions = ["Spicy vegetarian food under ₹300", "Find Jain-friendly restaurants near me", "Something healthy for dinner", "Track my last order"];
+
+function GenieView() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [text, setText] = useState(() => params.get("prompt") ?? "");
+  const [busy, setBusy] = useState(false);
+  const conversation = useGenieStore(state => state.conversationId);
+  const setConversation = useGenieStore(state => state.setConversationId);
+  const mobileCartOpen = useUIStore(state => state.cartOpen);
+  const setMobileCartOpen = useUIStore(state => state.setCartOpen);
+  const [error, setError] = useState("");
+  const [cart, setCart] = useState<Cart>(null);
+  const [recording, setRecording] = useState(false);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [askingMic, setAskingMic] = useState(false);
+  const [recordingSeconds, setRecordingSeconds] = useState(0);
+  const [voiceNote, setVoiceNote] = useState("");
+  const end = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const recorder = useRef<MediaRecorder | null>(null);
+  const stream = useRef<MediaStream | null>(null);
+  const chunks = useRef<Blob[]>([]);
+  const recordingStartedAt = useRef(0);
+  const restored = useRef(false);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  const requestController = useRef<AbortController | null>(null);
+  const [speaking, setSpeaking] = useState(false);
+  useEffect(() => () => { recorder.current?.stop(); stream.current?.getTracks().forEach(track => track.stop()); audio.current?.pause(); requestController.current?.abort(); }, []);
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const saved = sessionStorage.getItem(chatStorageKey());
+        if (saved) {
+          const parsed = JSON.parse(saved) as { messages?: Message[]; conversation?: string };
+          if (Array.isArray(parsed.messages)) setMessages(parsed.messages);
+          if (typeof parsed.conversation === "string") setConversation(parsed.conversation);
+        }
+      } catch { sessionStorage.removeItem(chatStorageKey()); }
+      restored.current = true;
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [setConversation]);
+  useEffect(() => { if (restored.current) sessionStorage.setItem(chatStorageKey(), JSON.stringify({ messages, conversation })); }, [messages, conversation]);
+  useEffect(() => { if (params.get("prompt")) input.current?.focus(); }, [params]);
+  useEffect(() => {
+    if (!recording) return;
+    const timer = window.setInterval(() => setRecordingSeconds(Math.floor((Date.now() - recordingStartedAt.current) / 1000)), 500);
+    return () => window.clearInterval(timer);
+  }, [recording]);
+  useEffect(() => { end.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, busy]);
+  const refreshCart = useCallback(() => { if (session.access) void api<Cart>("/api/cart").then(setCart).catch(() => setCart(null)); }, []);
+  useEffect(() => { refreshCart(); window.addEventListener("twiggy:cart", refreshCart); return () => window.removeEventListener("twiggy:cart", refreshCart); }, [refreshCart]);
+
+  const send = async (value = text) => {
+    if (!value.trim() || busy) return;
+    if (!session.access) { router.push(`/login?next=${encodeURIComponent("/genie")}`); return; }
+    const message = value.trim();
+    audio.current?.pause(); setSpeaking(false);
+    setText(""); setError(""); setMessages(current => [...current, { role: "user", content: message }, { role: "assistant", content: "", traces: [] }]); setBusy(true);
+    const controller = new AbortController(); requestController.current = controller;
+    try {
+      const response = await fetch(`${API_URL}/api/voice/chat/stream`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access}`, Accept: "text/event-stream" }, body: JSON.stringify({ message, ...(conversation ? { conversationId: conversation } : {}) }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]) });
+      if (!response.ok || !response.body) { const body = await response.json().catch(() => null); throw new Error(body?.message || body?.error?.message || "Genie could not answer just now."); }
+      const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; let result: { conversationId: string; reply: string; toolTraces: Trace[]; toolResults?: GenieResult[] } | undefined;
+      while (true) {
+        const part = await reader.read(); if (part.done) break; buffer += decoder.decode(part.value, { stream: true });
+        const frames = buffer.split(/\r?\n\r?\n/); buffer = frames.pop() || "";
+        for (const frame of frames) {
+          const event = frame.match(/^event:\s*(\w+)/m)?.[1]; const payload = frame.split(/\r?\n/).find(line => line.startsWith("data:"))?.slice(5).trim(); if (!event || !payload) continue;
+          const data = JSON.parse(payload);
+          if (event === "tool_trace") setMessages(current => current.map((item, index) => { if (index !== current.length - 1) return item; const trace = data as Trace; const traces = [...(item.traces || [])]; const existing = traces.findIndex(entry => entry.id && entry.id === trace.id); if (existing < 0) traces.push(trace); else traces[existing] = { ...traces[existing], ...trace }; return { ...item, traces }; }));
+          if (event === "message") result = data as typeof result;
+          if (event === "error") throw new Error(data.message || "Genie could not answer just now.");
+        }
+      }
+      if (!result) throw new Error("The Genie stream ended before the answer arrived.");
+      setConversation(result.conversationId);
+      setMessages(current => current.map((item, index) => index === current.length - 1 ? { ...item, content: result!.reply, traces: result!.toolTraces, cards: result!.toolResults } : item));
+      refreshCart();
+    } catch (cause) { if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : "Genie could not answer just now."); else setMessages(current => current.slice(0, -1)); }
+    finally { if (requestController.current === controller) requestController.current = null; setBusy(false); }
+  };
+
+  const stopGeneration = () => requestController.current?.abort();
+
+  const stopRecording = () => recorder.current?.stop();
+  const startRecording = async () => {
+    setVoiceNote("");
+    if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") { setVoiceNote("Voice recording is not supported in this browser."); return; }
+    setAskingMic(true);
+    try {
+      const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream.current = audioStream; chunks.current = [];
+      const mediaRecorder = new MediaRecorder(audioStream);
+      recorder.current = mediaRecorder;
+      mediaRecorder.ondataavailable = event => { if (event.data.size) chunks.current.push(event.data); };
+      mediaRecorder.onstop = async () => {
+        audioStream.getTracks().forEach(track => track.stop()); setRecording(false); setVoiceBusy(true);
+        const blob = new Blob(chunks.current, { type: mediaRecorder.mimeType || "audio/webm" });
+        if (blob.size > 5 * 1024 * 1024) { setVoiceNote("That recording is over the 5 MB limit. Please try a shorter message."); setVoiceBusy(false); return; }
+        try {
+          const response = await fetch(`${API_URL}/api/voice/transcribe`, { method: "POST", headers: { Authorization: `Bearer ${session.access}`, "Content-Type": blob.type, ...(conversation ? { "x-conversation-id": conversation } : {}) }, body: blob, signal: AbortSignal.timeout(30000) });
+          const payload = await response.json().catch(() => null) as { transcription?: { text?: string }; agent?: { conversationId: string; reply: string; toolTraces: Trace[]; toolResults?: GenieResult[] }; message?: string; error?: { message?: string } } | null;
+          if (!response.ok || !payload?.agent) throw new Error(payload?.error?.message || payload?.message || "Voice transcription is not available from the backend right now.");
+          if (payload.transcription?.text) setMessages(current => [...current, { role: "user", content: payload.transcription!.text! }]);
+          setConversation(payload.agent.conversationId); setMessages(current => [...current, { role: "assistant", content: payload!.agent!.reply, traces: payload!.agent!.toolTraces, cards: payload!.agent!.toolResults }]); refreshCart();
+        } catch (cause) { setVoiceNote(cause instanceof Error ? cause.message : "Could not process that recording."); }
+        finally { setVoiceBusy(false); }
+      };
+      mediaRecorder.start(); recordingStartedAt.current = Date.now(); setRecordingSeconds(0); setRecording(true);
+    } catch { setVoiceNote("Microphone access was denied or is unavailable. Check your browser permission and try again."); }
+    finally { setAskingMic(false); }
+  };
+
+  const speak = async (content: string) => {
+    if (audio.current && !audio.current.paused) { audio.current.pause(); setSpeaking(false); return; }
+    if (audio.current?.paused && audio.current.currentTime > 0) { await audio.current.play(); setSpeaking(true); return; }
+    try {
+      const result = await api<{ audioBase64: string; format: string }>("/api/voice/speak", { method: "POST", body: JSON.stringify({ text: content.slice(0, 2000) }) });
+      const mime = result.format.includes("/") ? result.format : result.format === "wav" ? "audio/wav" : `audio/${result.format}`;
+      const player = new Audio(`data:${mime};base64,${result.audioBase64}`);
+      audio.current = player;
+      player.onended = () => setSpeaking(false);
+      await player.play(); setSpeaking(true);
+    } catch (cause) { setError(cause instanceof Error ? cause.message : "Speech playback is unavailable."); }
+  };
+
+  const newConversation = () => { setMessages([]); setConversation(""); setError(""); setText(""); audio.current?.pause(); setSpeaking(false); sessionStorage.removeItem(chatStorageKey()); };
+
+  return <div className="genie-layout">
+    <aside className="genie-history"><div className="history-top"><div><div className="eyebrow">YOUR GENIE</div><h2>Conversations</h2></div><button className="icon-button" title="Start a new chat" onClick={newConversation}>＋</button></div><button className="history-new" onClick={newConversation}>✦ <span>New conversation</span></button>{messages.length > 0 && <><div className="history-date">CURRENT CHAT</div><div className="history-thread">✧ <span>{messages.find(message => message.role === "user")?.content.slice(0, 34)}</span></div></>}<div className="history-tip"><span>✦</span><strong>A tip from Genie</strong><p>Tell me what you’re craving, what to avoid, and how much time you have.</p></div></aside>
+    <section className="chat-main"><div className="chat-header"><div className="genie-presence"><span className="genie-avatar">✦</span><div><strong>Your Genie</strong><span><i/> Here to help you find your happy</span></div></div><div className="chat-header-actions">{busy && <button className="icon-button" aria-label="Stop generation" onClick={stopGeneration}>■</button>}<button className="icon-button" title="Clear conversation" onClick={newConversation}>↻</button><button type="button" className="chat-cart" aria-expanded={mobileCartOpen} aria-controls="genie-cart-sheet" onClick={() => setMobileCartOpen(value => !value)}>? Cart {cart?.items.length ? <b>{cart.items.reduce((sum, item) => sum + item.quantity, 0)}</b> : null}</button></div></div>{mobileCartOpen && <div className="cart-sheet-backdrop" onClick={() => setMobileCartOpen(false)}><section id="genie-cart-sheet" className="cart-sheet" role="dialog" aria-modal="true" aria-labelledby="genie-cart-title" onKeyDown={event => { if (event.key === "Escape") setMobileCartOpen(false); }} onClick={event => event.stopPropagation()}><button className="dialog-close" autoFocus aria-label="Close cart preview" onClick={() => setMobileCartOpen(false)}>?</button><div className="eyebrow">YOUR ORDER</div><h2 id="genie-cart-title">Cart preview</h2>{cart?.items.length ? <>{cart.items.map(item => <div className="checkout-item" key={item.dishId}><span>{item.quantity}? {item.name}</span><b>{money(item.itemTotal)}</b></div>)}<div className="checkout-total"><span>Current total</span><strong>{money(cart.total)}</strong></div></> : <p>Your cart is empty. Tell Genie what sounds good.</p>}<Link href="/cart" className="button button-coral" onClick={() => setMobileCartOpen(false)}>Review cart ?</Link></section></div>}
+      <div className="chat-scroll">{messages.length === 0 ? <div className="chat-welcome"><div className="welcome-spark">✦</div><div className="eyebrow">YOUR CRAVINGS. YOUR GENIE. YOUR RULES.</div><h1>What sounds<br/><em>good today?</em></h1><p>I know the local favourites, the comfort classics,<br className="desktop-break"/> and the places that just get you.</p><div className="chat-suggestions">{suggestions.map(prompt => <button onClick={() => void send(prompt)} key={prompt}><span>✧</span>{prompt}<b>↗</b></button>)}</div><div className="chat-hint">✦ Try “make it two” or “no peanuts, please” once we find something.</div></div> : <div className="chat-messages">{messages.map((message, index) => <div className={`message-row ${message.role}`} key={`${index}-${message.role}`}>{message.role === "assistant" && <span className="message-avatar">✦</span>}<div className="message-content">{message.traces?.length ? <div className="tool-traces" aria-label="Genie tool activity">{message.traces.map((trace, i) => <div className="tool-trace" key={`${trace.tool}-${i}`}><span className="trace-check">{trace.success ? "✓" : "!"}</span><span>{trace.tool.replaceAll("_", " ")}</span><span className="trace-status">{trace.success ? "Done" : trace.error || "Could not complete"}</span>{trace.latencyMs ? <small>{(trace.latencyMs / 1000).toFixed(1)}s</small> : null}</div>)}</div> : null}{message.cards?.filter(card => card.ok).map((card, cardIndex) => <div className="genie-result-card" key={`${card.tool}-${cardIndex}`}>
+                {card.result?.restaurants?.map(place => <Link className="genie-result-row" href={`/restaurants/${place.id}`} key={place.id}><span><strong>{place.name}</strong><small>{place.cuisine} ? ? {place.rating.toFixed(1)} ? {place.etaMinutes} min</small></span><b>{money(Math.round(place.deliveryFee * 100))}</b></Link>)}
+                {card.result?.dishes?.map(dish => <Link className="genie-result-row" href={`/restaurants/${card.result?.restaurant?.id || "restaurants"}`} key={dish.id}><span><strong>{dish.name}</strong><small>{dish.isVeg ? "Vegetarian" : "Non-vegetarian"}{dish.isJainFriendly ? " ? Jain friendly" : ""}{dish.allergens.length ? ` ? Allergens: ${dish.allergens.join(", ")}` : ""}</small></span><b>{money(Math.round(dish.price * 100))}</b></Link>)}
+                {card.tool === "view_cart" && <Link className="genie-result-row" href="/cart"><span><strong>{card.result?.items?.length ? `${card.result.items.length} cart items` : "Your cart is empty"}</strong><small>{card.result?.items?.map(item => `${item.quantity}? ${item.name}`).join(" ? ")}</small></span><b>{money(Math.round((card.result?.total || 0) * 100))}</b></Link>}
+                {(card.tool === "place_order" || card.tool === "track_order") && card.result?.orderId && <Link className="genie-result-row" href={`/orders/${card.result.orderId}`}><span><strong>Order {card.result.orderNumber || "details"}</strong><small>{card.result.status?.replaceAll("_", " ") || "View order status"}</small></span><b>Track order ?</b></Link>}
+              </div>)}<div className="message-bubble">{message.content}</div>{message.role === "assistant" && <button className="quiet-button" onClick={() => void speak(message.content)} aria-label={speaking ? "Pause Genie response" : "Play Genie response aloud"}>{speaking ? "Pause audio" : "Play aloud"}</button>}</div></div>)}{(busy || voiceBusy) && <div className="message-row assistant"><span className="message-avatar">✦</span><div className="message-bubble thinking"><i/><i/><i/> <span>{voiceBusy ? "Transcribing your message…" : "Thinking about what you’ll love…"}</span></div></div>}<div ref={end}/></div>}{error && <div className="chat-error" role="alert">{error}</div>}</div>
+      <div className="composer-wrap"><div className="composer"><textarea ref={input} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); void send(); } }} placeholder="Tell me what you’re in the mood for…" rows={1} aria-label="Message Genie"/><div className="composer-tools"><span>✦ <span>Genie respects your saved food preferences.</span></span><div><button className={`composer-mic ${recording ? "recording" : ""}`} title={recording ? "Stop recording" : "Record a voice message"} aria-label={recording ? "Stop recording" : "Record a voice message"} disabled={voiceBusy || busy || askingMic} onClick={() => recording ? stopRecording() : void startRecording()}>{recording ? "■" : "◖"}</button>{askingMic && <span className="voice-progress" role="status">Requesting microphone?</span>}{recording && <span className="voice-progress" role="status"><i className="voice-wave">? ? ? ? ?</i> Recording ? {recordingSeconds}s</span>}{speaking && <span className="voice-progress" role="status">Speaking response?</span>}<button className="composer-send" disabled={busy || voiceBusy || recording || askingMic || !text.trim()} onClick={() => void send()} aria-label="Send message">↗</button></div></div></div>{voiceNote && <div className="chat-error" role="status">{voiceNote}</div>}<div className="composer-legal">Genie can make mistakes. Restaurant services check food safety and order details.</div></div>
+    </section><aside className="chat-side"><div className="side-card side-cart-card"><div className="side-card-head"><div><div className="eyebrow">YOUR ORDER</div><h3>Cart preview</h3></div><Link href="/cart" className="round-link">↗</Link></div>{cart?.items.length ? <div className="cart-preview-content"><strong>{cart.items.reduce((sum, item) => sum + item.quantity, 0)} good things in your cart</strong>{cart.items.slice(0, 3).map(item => <div className="checkout-item" key={item.dishId}><span>{item.quantity}× {item.name}</span><b>{money(item.itemTotal)}</b></div>)}<div className="checkout-total"><span>Current total</span><strong>{money(cart.total)}</strong></div><Link href="/cart" className="text-link">Review your cart ↗</Link></div> : <div className="cart-preview-content"><div className="cart-bag">▱</div><strong>Your cart’s taking a little breather.</strong><p>When a craving turns into a plan, you’ll see it here.</p><Link href="/restaurants" className="text-link">Explore restaurants ↗</Link></div>}</div><div className="side-card genie-notes"><div className="eyebrow">THE GENIE PROMISE</div><h3>Good taste.<br/>Good <em>care.</em></h3><div className="promise-list"><span>✓ <b>Your food preferences are respected</b></span><span>✓ <b>Allergen checks happen server-side</b></span><span>✓ <b>You confirm before we order</b></span></div></div><div className="chat-side-footer">A little magic, a lot of good food. <span>✦</span></div></aside>
+  </div>;
+}
+
+export default function Genie() {
+  return <Suspense fallback={<div className="loading-page">Opening your Genie…</div>}><GenieView /></Suspense>;
+}

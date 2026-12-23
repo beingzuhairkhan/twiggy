@@ -1,0 +1,79 @@
+.restaurant-card,.dish-card,.favorite-dish{position:relative}
+.favorite-toggle{position:absolute;z-index:5;top:9px;right:9px;width:33px;height:33px;border:1px solid #ffffffb8;border-radius:50%;background:#fffdf2ed;color:#7d5140;font-size:20px;line-height:1;display:grid;place-items:center;cursor:pointer;box-shadow:0 2px 8px #25190b1a}
+.favorite-toggle:hover,.favorite-toggle.saved{color:#d45248;background:#fff}
+.favorite-dish .favorite-toggle{top:10px;right:10px}
+.favorite-section{margin-top:28px}
+.favorite-section>h2{font:500 22px Georgia;margin:0 0 14px}
+.local-favorites-note,.search-scope-note{margin:0 0 15px;color:#79756c;font-size:10px}
+.pagination{display:flex;justify-content:center;align-items:center;gap:15px;margin:22px 0 8px}
+.pagination span{font-size:10px;color:#78756c}
+.filter-chip label{display:flex;align-items:center;gap:5px}
+.filter-chip select{border:0;background:transparent;color:inherit;font:inherit;outline:0;max-width:120px}
+.dish-allergens{font-size:9px!important;color:#716d65!important}
+.allergen-options{border:0;padding:0;margin:18px 0}
+.allergen-options legend{padding:0}
+.allergen-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+.allergen-grid label{display:flex;align-items:center;gap:7px;text-transform:capitalize;font-size:10px;color:#5e5a52}
+.allergen-grid input{accent-color:var(--coral)}
+.voice-progress{font-size:9px;color:#a84d39;display:inline-flex;align-items:center;gap:6px}
+.voice-wave{font-style:normal;letter-spacing:1px;animation:wave 650ms ease-in-out infinite alternate}
+@keyframes wave{from{transform:scaleY(.65)}to{transform:scaleY(1.2)}}
+.composer-mic.recording{background:#fce7e3;color:#b63f34;border-radius:50%}
+.filter-chip:focus-within,.favorite-toggle:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+.detail-hero{position:relative;padding-right:60px}
+.dish-title-button{padding:0;border:0;background:transparent;text-align:left;font-weight:700;font-size:12px;cursor:pointer}
+.dish-title-button:hover{color:var(--coral-dark)}
+.dish-card-visual img{width:100%;height:100%;object-fit:cover;border-radius:7px}
+.dish-dialog{width:min(540px,calc(100vw - 28px));max-height:min(88dvh,760px);overflow:auto;border:0;border-radius:14px;padding:24px;background:var(--paper);color:var(--ink);box-shadow:0 24px 80px #21190f4a}
+.dish-dialog::backdrop{background:#201b15a3;backdrop-filter:blur(2px)}
+.dialog-close{position:absolute;top:12px;right:12px;width:34px;height:34px;border:0;border-radius:50%;background:#fff;color:var(--ink);font-size:22px;cursor:pointer}
+.dish-dialog-image{height:180px;margin:-24px -24px 20px;background:#eee7d9;display:grid;place-items:center;font-size:64px;overflow:hidden}
+.dish-dialog-image img{width:100%;height:100%;object-fit:cover}
+.dish-dialog h2{font:500 26px Georgia;margin:6px 0}
+.dish-dialog>p{color:#706d64;font-size:12px;line-height:1.5}
+.dish-dialog-facts{display:flex;gap:10px;flex-wrap:wrap;margin:18px 0}
+.dish-dialog-facts span{background:#fff;border:1px solid var(--line);border-radius:6px;padding:9px;font-size:10px}
+.dish-dialog-allergens{border-left:3px solid var(--coral);background:#fff;padding:12px;border-radius:4px}
+.dish-dialog-allergens p{font-size:11px;line-height:1.5;margin:6px 0 0}
+.dialog-actions{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:20px}
+.dish-customization{display:grid;gap:6px;margin:12px 0;font-size:10px;font-weight:650}
+.dish-customization input,.dish-customization select{height:37px;width:100%;border:1px solid var(--line);border-radius:5px;background:#fff;padding:0 10px;font:inherit;font-weight:400}
+.dish-customization input:focus,.dish-customization select:focus{outline:3px solid #f36c4c3b;border-color:var(--coral)}
+.dish-dialog-image img{width:100%;height:100%;object-fit:cover}
+.order-search{display:block;margin:0 0 16px}
+.order-search input{width:min(420px,100%);height:38px;border:1px solid var(--line);border-radius:6px;padding:0 12px;background:#fff}
+.tracking-live-toast{position:sticky;top:72px;z-index:10;width:max-content;max-width:100%;margin:0 auto 15px;border:1px solid #c8ddbe;border-radius:8px;background:#f0f8ec;color:#3f6c3a;padding:11px 15px;font-size:11px;box-shadow:0 4px 15px #25200b10}
+.tracking-connection{display:flex;align-items:center;gap:7px;margin:-12px 0 15px;font-size:9px;color:#7d796f}
+.tracking-connection i{width:7px;height:7px;border-radius:50%;background:#dcad56}
+.tracking-connection i.connected{background:#68a45f;box-shadow:0 0 0 3px #68a45f22}
+.order-cancelled-note{padding:20px;border-radius:8px;background:#fff0ee;color:#9a443b;font-size:12px}
+.menu-categories{position:sticky;top:66px;z-index:8;display:flex;gap:7px;overflow-x:auto;padding:9px 0;background:var(--paper);scrollbar-width:thin}
+.menu-categories button{flex:0 0 auto;padding:8px 12px;border:1px solid var(--line);border-radius:18px;background:#fff;font-size:10px;cursor:pointer}
+.menu-categories button.active{background:var(--ink);border-color:var(--ink);color:white}
+.dish-dialog:focus{outline:none}
+.cart-sheet-backdrop{position:fixed;inset:0;z-index:80;background:#1e1a16a8;display:flex;align-items:flex-end;justify-content:center}
+.cart-sheet{position:relative;width:min(100%,560px);max-height:80dvh;overflow:auto;padding:27px 20px calc(20px + env(safe-area-inset-bottom));border-radius:17px 17px 0 0;background:var(--paper);color:var(--ink);box-shadow:0 -12px 45px #21190f38}
+.cart-sheet h2{font:500 24px Georgia;margin:5px 0 20px}
+.cart-sheet>.button{width:100%;margin-top:18px}
+.chat-cart{background:#fff;color:var(--ink);cursor:pointer}
+:root[data-theme="dark"] .chat-cart{background:#292822;color:var(--ink)}
+@media(max-width:620px){.menu-categories{top:55px}.dish-dialog{padding:19px}.dish-dialog-image{margin:-19px -19px 16px;height:145px}.dialog-actions{align-items:stretch;flex-direction:column}.dialog-actions>.button{width:100%}}
+.restaurant-cover:before{display:none}
+.genie-result-card{display:grid;gap:1px;min-width:min(100%,340px);margin:9px 0;border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden}
+.genie-result-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;border-bottom:1px solid var(--line)}
+.genie-result-row:last-child{border-bottom:0}
+.genie-result-row:hover{background:#faf7f0}
+.genie-result-row>span{display:grid;gap:4px;min-width:0}
+.genie-result-row strong{font-size:11px}
+.genie-result-row small{font-size:9px;color:#837f76;line-height:1.4}
+.genie-result-row>b{flex-shrink:0;font-size:10px;color:#c65c40}
+:root[data-theme="dark"] .genie-result-card{background:#292822;border-color:#403e37}
+:root[data-theme="dark"] .genie-result-row:hover{background:#333129}
+:root[data-theme="dark"] .genie-result-row{border-color:#403e37}
+:root[data-theme="dark"]{--paper:#1d1c19;--ink:#f2eee5;--line:#3c3a34;--muted:#aaa69c;color-scheme:dark}
+:root[data-theme="dark"] body,:root[data-theme="dark"] .main-shell{background:var(--paper);color:var(--ink)}
+:root[data-theme="dark"] .sidebar,:root[data-theme="dark"] .topbar,:root[data-theme="dark"] .restaurant-card,:root[data-theme="dark"] .cart-items-panel,:root[data-theme="dark"] .bill-card,:root[data-theme="dark"] .profile-card,:root[data-theme="dark"] .settings-card,:root[data-theme="dark"] .order-card,:root[data-theme="dark"] .detail-sidebar-card,:root[data-theme="dark"] .side-card,:root[data-theme="dark"] .chat-header,:root[data-theme="dark"] .composer,:root[data-theme="dark"] .prompt-box,:root[data-theme="dark"] .empty-state,:root[data-theme="dark"] .mobile-nav{background:#292822;color:var(--ink);border-color:#403e37}
+:root[data-theme="dark"] input,:root[data-theme="dark"] select,:root[data-theme="dark"] textarea,:root[data-theme="dark"] .dish-dialog{background:#25241f;color:var(--ink);border-color:#48463f}
+:root[data-theme="dark"] .nav-item:hover,:root[data-theme="dark"] .category-card{background-color:#333129}
+:root[data-theme="dark"] .dish-dialog::backdrop{background:#000b}
+:root[data-theme="dark"] .order-card .eyebrow,:root[data-theme="dark"] .settings-card p,:root[data-theme="dark"] .restaurant-info>p{color:#b8b2a7}
