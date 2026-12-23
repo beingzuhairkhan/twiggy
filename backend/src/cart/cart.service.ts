@@ -4,6 +4,7 @@ import { ConfigService } from '@nestjs/config';
 import { CartRepository } from './cart.repository';
 import { PricingService } from './pricing.service';
 import { Cart, CartDocument, CartItem } from './schemas/cart.schema';
+import type { DishDocument } from '../menus/schemas/dish.schema';
 import { RestaurantsRepository } from '../restaurants/restaurants.repository';
 import { DietaryGuardService } from '../ai/guardrails/dietary-guard.service';
 import { AllergenGuardService } from '../ai/guardrails/allergen-guard.service';
@@ -49,13 +50,30 @@ export class CartService {
 
   async getCart(userId: string): Promise<CartDocument | null> {
     const cart = await this.cartRepository.findActiveByUser(userId);
-    if (cart) await this.assertCartAllowed(cart, await this.getProfile(userId));
+    if (!cart) return null;
+    const [profile, dishes] = await Promise.all([
+      this.getProfile(userId),
+      this.restaurantsRepository.findDishesByIds(cart.items.map((item) => String(item.dishId))),
+    ]);
+    this.validateCartAllowed(cart, profile, dishes);
     return cart;
   }
 
   private async assertCartAllowed(cart: CartDocument, profile: CartProfile): Promise<void> {
+    const dishes = await this.restaurantsRepository.findDishesByIds(
+      cart.items.map((item) => String(item.dishId)),
+    );
+    this.validateCartAllowed(cart, profile, dishes);
+  }
+
+  private validateCartAllowed(
+    cart: CartDocument,
+    profile: CartProfile,
+    dishes: DishDocument[],
+  ): void {
+    const dishesById = new Map(dishes.map((dish) => [String(dish._id), dish]));
     for (const item of cart.items) {
-      const dish = await this.restaurantsRepository.findDishById(String(item.dishId));
+      const dish = dishesById.get(String(item.dishId));
       if (!dish) throw new NotFoundError(ERROR_CODES.DISH_NOT_FOUND, 'A dish in your cart is no longer available.');
       this.dietaryGuard.assertDishAllowed(dish, { dietaryPreference: profile.dietaryPreference as never }, dish.name);
       this.allergenGuard.assertDishSafe(dish, profile.allergens ?? [], dish.name);
@@ -69,12 +87,24 @@ export class CartService {
     customizations?: Record<string, string>,
     expectedVersion?: number,
   ): Promise<CartDocument> {
-    const profile = await this.getProfile(userId);
-    const dish = await this.restaurantsRepository.findDishById(dishId);
+    const [profile, dish, activeCart] = await Promise.all([
+      this.getProfile(userId),
+      this.restaurantsRepository.findDishById(dishId),
+      this.cartRepository.findActiveByUser(userId),
+    ]);
     if (!dish) throw new NotFoundError(ERROR_CODES.DISH_NOT_FOUND, 'Dish not found.');
     if (!dish.isAvailable) throw new DomainError(ERROR_CODES.DISH_NOT_AVAILABLE, 'This dish is currently unavailable.');
+    if (activeCart && activeCart.restaurantId && String(activeCart.restaurantId) !== String(dish.restaurantId)) {
+      throw new DomainError(
+        ERROR_CODES.MULTI_RESTAURANT_CART,
+        'Your cart already contains items from another restaurant. Clear it before adding from a new restaurant.',
+      );
+    }
 
-    const restaurant = await this.restaurantsRepository.findById(String(dish.restaurantId));
+    const [restaurant] = await Promise.all([
+      this.restaurantsRepository.findById(String(dish.restaurantId)),
+      activeCart ? this.assertCartAllowed(activeCart, profile) : Promise.resolve(),
+    ]);
     if (!restaurant) throw new NotFoundError(ERROR_CODES.RESTAURANT_NOT_FOUND, 'Restaurant not found.');
     if (!restaurant.isOpen) throw new DomainError(ERROR_CODES.RESTAURANT_CLOSED, 'This restaurant is currently closed.');
 
@@ -82,14 +112,7 @@ export class CartService {
     this.dietaryGuard.assertDishAllowed(dish, { dietaryPreference: profile.dietaryPreference as never }, dish.name);
     this.allergenGuard.assertDishSafe(dish, profile.allergens ?? [], dish.name);
 
-    let cart = await this.cartRepository.findActiveByUser(userId);
-    if (cart && cart.restaurantId && String(cart.restaurantId) !== String(dish.restaurantId)) {
-      throw new DomainError(
-        ERROR_CODES.MULTI_RESTAURANT_CART,
-        'Your cart already contains items from another restaurant. Clear it before adding from a new restaurant.',
-      );
-    }
-    if (cart) await this.assertCartAllowed(cart, profile);
+    let cart = activeCart;
     if (!cart) {
       cart = await this.cartRepository.createActive(userId, dish.restaurantId as Types.ObjectId);
     }
@@ -148,8 +171,10 @@ export class CartService {
     quantity: number,
     expectedVersion?: number,
   ): Promise<CartDocument> {
-    const profile = await this.getProfile(userId);
-    const cart = await this.cartRepository.findActiveByUser(userId);
+    const [profile, cart] = await Promise.all([
+      this.getProfile(userId),
+      this.cartRepository.findActiveByUser(userId),
+    ]);
     if (!cart) throw new NotFoundError(ERROR_CODES.CART_NOT_FOUND, 'No active cart.');
     const item = cart.items.find((i) => String(i.dishId) === dishId);
     if (!item) throw new NotFoundError(ERROR_CODES.DISH_NOT_FOUND, 'Dish not found in cart.');

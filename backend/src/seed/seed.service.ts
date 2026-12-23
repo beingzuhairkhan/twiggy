@@ -9,6 +9,7 @@ import { DatasetIntent, DatasetIntentDocument } from './schemas/dataset-intent.s
 import { DatasetLoader, ImportReport, NormalizedRestaurant, NormalizedDish } from './dataset-loader';
 import { ConfigService } from '@nestjs/config';
 import { getEnv } from '../config/env.helper';
+import { RedisService } from '../redis/redis.service';
 
 type DatasetFileKind = 'restaurants-json' | 'dishes-json' | 'intents-json' | 'restaurants-csv' | 'dishes-csv';
 interface DatasetFile {
@@ -35,6 +36,7 @@ export class SeedService {
     @InjectModel(DatasetIntent.name) private readonly intentModel: Model<DatasetIntentDocument>,
     @Inject(DatasetLoader) private readonly loader: DatasetLoader,
     private readonly config: ConfigService,
+    private readonly redis: RedisService,
   ) {}
 
   locateDatasetFiles(): { files: DatasetFile[]; zipFound: boolean } {
@@ -182,11 +184,11 @@ export class SeedService {
       const restaurantIds = normalized.restaurants.map((item) => item.sourceId!);
       const dishIds = normalized.dishes.map((item) => item.sourceId!);
       const intentIds = normalized.intents.map((item) => String(item.id));
-      await Promise.all([
+      await this.afterCatalogWrite(Promise.all([
         this.restaurantModel.deleteMany({ sourceId: { $in: restaurantIds } }),
         this.dishModel.deleteMany({ sourceId: { $in: dishIds } }),
         this.intentModel.deleteMany({ intentId: { $in: intentIds } }),
-      ]);
+      ]));
     }
 
     const restaurantDishFlags = new Map<string, { hasVegOptions: boolean; hasJainOptions: boolean }>();
@@ -211,7 +213,9 @@ export class SeedService {
         upsert: true,
       },
     }));
-    const restaurantWrite = await this.restaurantModel.bulkWrite(restaurantOps, { ordered: false });
+    const restaurantWrite = await this.afterCatalogWrite(
+      this.restaurantModel.bulkWrite(restaurantOps, { ordered: false }),
+    );
     report.restaurantsInserted = restaurantWrite.upsertedCount;
 
     const restaurantDocs = await this.restaurantModel.find({
@@ -234,7 +238,7 @@ export class SeedService {
         },
       };
     });
-    const dishWrite = await this.dishModel.bulkWrite(dishOps, { ordered: false });
+    const dishWrite = await this.afterCatalogWrite(this.dishModel.bulkWrite(dishOps, { ordered: false }));
     report.dishesInserted = dishWrite.upsertedCount;
 
     const intentOps = normalized.intents.map((intent) => ({
@@ -273,6 +277,22 @@ export class SeedService {
       errors: records.files.length ? [] : ['Dataset files not found; import is PENDING.'],
       realDataLoaded: false,
     };
+  }
+
+  private async invalidateCatalogCache(): Promise<void> {
+    try {
+      await this.redis.invalidateCatalogCache();
+    } catch (error) {
+      this.logger.warn(`Catalog cache invalidation failed: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+
+  private async afterCatalogWrite<T>(write: PromiseLike<T>): Promise<T> {
+    try {
+      return await write;
+    } finally {
+      await this.invalidateCatalogCache();
+    }
   }
 
   private async verifyDatabaseCounts(

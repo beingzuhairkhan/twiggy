@@ -38,7 +38,7 @@ Place the dataset directory at `../twiggy_genie_v1` or set `TWIGGY_DATASET_DIR`.
 - `npm run migrate:catalog-indexes`: create the restaurant and dish indexes used by the optimized search and menu queries.
 - `npm run migrate:conversation-history`: remove the legacy seven-day conversation TTL index so saved chats persist.
 
-Validation does not invent or substitute demo rows. Seed commands need MongoDB; seed reports identify source validation, imported counts, verification counts, and errors separately.
+Catalog seed writes invalidate the shared Redis catalog cache. Validation does not invent or substitute demo rows. Seed commands need MongoDB; seed reports identify source validation, imported counts, verification counts, and errors separately.
 
 ## Configuration and resilience
 

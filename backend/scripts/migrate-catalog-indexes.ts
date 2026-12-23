@@ -44,6 +44,7 @@ async function main(): Promise<void> {
     await ensureIndex(database.collection('restaurants'), { city: 1, deliveryFee: 1 }, 'city_1_deliveryFee_1');
     await ensureIndex(database.collection('dishes'), { restaurantId: 1, category: 1, rating: -1 }, 'restaurantId_1_category_1_rating_-1');
     await ensureIndex(database.collection('dishes'), { isAvailable: 1, price: 1, restaurantId: 1 }, 'isAvailable_1_price_1_restaurantId_1');
+    await ensureIndex(database.collection('dishes'), { price: 1, restaurantId: 1 }, 'price_1_restaurantId_1');
     console.log('Catalog index migration completed.');
   } finally {
     await app.close();

@@ -211,6 +211,16 @@ export class RestaurantsRepository {
     return this.dishModel.findById(id);
   }
 
+  async findDishesByIds(ids: string[]): Promise<DishDocument[]> {
+    const objectIds = [...new Set(ids)]
+      .filter((id) => Types.ObjectId.isValid(id))
+      .map((id) => new Types.ObjectId(id));
+    if (objectIds.length === 0) return [];
+    return this.dishModel
+      .find({ _id: { $in: objectIds } })
+      .select('name price isAvailable isVeg isJainFriendly containsEgg containsMeat containsFish allergens spiceLevel');
+  }
+
   async filterDishesForProfile(
     dishes: DishDocument[],
     profile: { dietaryPreference?: string; allergens?: string[] },

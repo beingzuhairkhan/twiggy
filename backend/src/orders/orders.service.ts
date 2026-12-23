@@ -100,7 +100,11 @@ export class OrdersService {
         throw new DomainError(confirmation.code as never, confirmation.error);
       }
 
-      const restaurant = await this.restaurantsRepository.findById(String(cart.restaurantId));
+      const [restaurant, profile, dishes] = await Promise.all([
+        this.restaurantsRepository.findById(String(cart.restaurantId)),
+        this.getProfile(userId),
+        this.restaurantsRepository.findDishesByIds(cart.items.map((item) => String(item.dishId))),
+      ]);
       if (!restaurant) {
         throw new NotFoundError(ERROR_CODES.RESTAURANT_NOT_FOUND, 'Restaurant not found.');
       }
@@ -109,9 +113,9 @@ export class OrdersService {
       }
 
       // Revalidate dish availability + guardrails at final place_order
-      const profile = await this.getProfile(userId);
+      const dishesById = new Map(dishes.map((dish) => [String(dish._id), dish]));
       for (const item of cart.items) {
-        const dish = await this.restaurantsRepository.findDishById(String(item.dishId));
+        const dish = dishesById.get(String(item.dishId));
         if (!dish || !dish.isAvailable) {
           throw new DomainError(ERROR_CODES.DISH_NOT_AVAILABLE, `Dish "${item.name}" is no longer available. Please preview again.`);
         }

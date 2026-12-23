@@ -93,6 +93,27 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async invalidateCatalogCache(): Promise<void> {
+    if (!this.client) return;
+    const keyPrefix = getEnv(this.config, 'REDIS_KEY_PREFIX', 'twiggy:');
+    let cursor = '0';
+    const keysToDelete: string[] = [];
+    do {
+      const [nextCursor, keys] = await this.client.scan(
+        cursor,
+        'MATCH',
+        `${keyPrefix}api-cache:*`,
+        'COUNT',
+        100,
+      );
+      keysToDelete.push(...keys.map((key) => key.startsWith(keyPrefix) ? key.slice(keyPrefix.length) : key));
+      cursor = nextCursor;
+    } while (cursor !== '0');
+    for (let offset = 0; offset < keysToDelete.length; offset += 500) {
+      await this.client.del(...keysToDelete.slice(offset, offset + 500));
+    }
+  }
+
   async del(key: string): Promise<void> {
     if (!this.client) return;
     await this.client.del(key);
