@@ -247,7 +247,7 @@ export class GenieAgentService {
   private buildToolDefinitions() {
     return [
       { name: 'search_restaurants', description: 'Search restaurants by city, cuisine, dietary preference, budget, rating, and ETA. Set vegOnly when the user asks for vegetarian food.', parameters: { type: 'object', properties: { city: { type: 'string' }, cuisine: { type: 'string' }, vegOnly: { type: 'boolean', description: 'Set true when the user asks for vegetarian restaurants or food.' }, maxBudget: { type: 'number' }, minRating: { type: 'number' }, maxEta: { type: 'number' }, spiceLevel: { type: 'number' }, limit: { type: 'number' } } } },
-      { name: 'get_menu', description: 'Get restaurant menu with dietary and allergen info', parameters: { type: 'object', properties: { restaurantId: { type: 'string' }, category: { type: 'string' }, maxPrice: { type: 'number' } }, required: ['restaurantId'] } },
+      { name: 'get_menu', description: 'Search a restaurant menu by dish name when the user asks for a particular dish; omit q to browse the menu. Dietary and allergen restrictions are enforced.', parameters: { type: 'object', properties: { restaurantId: { type: 'string' }, q: { type: 'string', description: 'Dish name or search phrase to find relevant menu items.' }, category: { type: 'string' }, maxPrice: { type: 'number' } }, required: ['restaurantId'] } },
       { name: 'add_to_cart', description: 'Add dish to cart', parameters: { type: 'object', properties: { dishId: { type: 'string' }, quantity: { type: 'number' }, customizations: { type: 'object' } }, required: ['dishId', 'quantity'] } },
       { name: 'view_cart', description: 'View current cart', parameters: { type: 'object', properties: {} } },
       { name: 'preview_order', description: 'Generate preview confirmation for current cart (does not place order)', parameters: { type: 'object', properties: { deliveryAddress: { type: 'object' }, specialInstructions: { type: 'string' } } } },
@@ -287,6 +287,7 @@ export class GenieAgentService {
       const count = typeof result.totalDishes === 'number'
         ? result.totalDishes
         : Array.isArray(result.dishes) ? result.dishes.length : 0;
+      if (count === 0) return "I couldn't find any menu items matching that search.";
       const restaurant = typeof result.restaurant === 'object' && result.restaurant !== null
         ? (result.restaurant as Record<string, unknown>)
         : {};

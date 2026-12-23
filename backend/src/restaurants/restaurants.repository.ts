@@ -148,7 +148,7 @@ export class RestaurantsRepository {
 
   async findDishesForRestaurant(
     restaurantId: string,
-    opts: { category?: string; maxPrice?: number; vegOnly?: boolean } = {},
+    opts: { category?: string; maxPrice?: number; vegOnly?: boolean; q?: string } = {},
   ): Promise<DishDocument[]> {
     const query = this.buildDishQuery(restaurantId, opts);
     if (!query) return [];

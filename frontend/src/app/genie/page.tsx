@@ -12,7 +12,8 @@ import { useUIStore } from "@/stores/ui.store";
 
 type Trace = { id?: string; tool: string; status?: "running" | "completed" | "failed"; success?: boolean; latencyMs?: number; error?: string };
 type GenieRestaurant = { id: string; name: string; cuisine: string; rating: number; etaMinutes: number; etaIsEstimate?: boolean; isOpen?: boolean; deliveryFee: number; description?: string };
-type GenieResult = { tool: string; ok: boolean; result?: { restaurants?: GenieRestaurant[]; dishes?: { id: string; name: string; price: number; isVeg: boolean; isJainFriendly: boolean; allergens: string[] }[]; restaurant?: { id: string; name: string }; items?: { dishId: string; name: string; quantity: number; itemTotal: number }[]; total?: number; orderId?: string; orderNumber?: string; status?: string } };
+type GenieDish = { id: string; name: string; price: number; isVeg: boolean; isJainFriendly: boolean; allergens?: string[] };
+type GenieResult = { tool: string; ok: boolean; result?: { restaurants?: GenieRestaurant[]; dishes?: GenieDish[]; restaurant?: { id: string; name: string }; items?: { dishId: string; name: string; quantity: number; itemTotal: number }[]; total?: number; orderId?: string; orderNumber?: string; status?: string } };
 type Message = { role: "user" | "assistant"; content: string; traces?: Trace[]; cards?: GenieResult[] };
 type ConversationSummary = { conversationId: string; title: string; lastMessage: string; updatedAt: string };
 type SavedConversation = { conversationId: string; title?: string; messages: Message[] };
@@ -118,6 +119,17 @@ function RestaurantResultRow({ place }: { place: GenieRestaurant }) {
   </>;
   return href
     ? <Link className="genie-result-row" href={href}>{content}</Link>
+    : <div className="genie-result-row">{content}</div>;
+}
+
+function GenieDishResultRow({ dish, restaurantId }: { dish: GenieDish; restaurantId?: string }) {
+  const id = restaurantId?.trim();
+  const content = <>
+    <span><strong>{displayToolText(dish.name)}</strong><small>{dish.isVeg ? "Vegetarian" : "Non-vegetarian"}{dish.isJainFriendly ? " · Jain friendly" : ""}{dish.allergens?.length ? ` · Allergens: ${dish.allergens.join(", ")}` : ""}</small></span>
+    <b>{money(Math.round(dish.price * 100))}</b>
+  </>;
+  return id
+    ? <Link className="genie-result-row" href={`/restaurants/${encodeURIComponent(id)}`}>{content}</Link>
     : <div className="genie-result-row">{content}</div>;
 }
 
@@ -307,7 +319,8 @@ function GenieView() {
       <div className="chat-scroll">{messages.length === 0 ? <div className="chat-welcome"><div className="welcome-spark">✦</div><div className="eyebrow">YOUR CRAVINGS. YOUR GENIE. YOUR RULES.</div><h1>What sounds<br/><em>good today?</em></h1><p>I know the local favourites, the comfort classics,<br className="desktop-break"/> and the places that just get you.</p><div className="chat-suggestions">{suggestions.map(prompt => <button onClick={() => void send(prompt)} key={prompt}><span>✧</span>{prompt}<b>↗</b></button>)}</div><div className="chat-hint">✦ Try “make it two” or “no peanuts, please” once we find something.</div></div> : <div className="chat-messages">{messages.map((message, index) => <div className={`message-row ${message.role}`} key={`${index}-${message.role}`}>{message.role === "assistant" && <span className="message-avatar">✦</span>}<div className="message-content">{message.traces?.length ? <div className="tool-traces" aria-label="Genie tool activity">{message.traces.map((trace, i) => <div className="tool-trace" key={`${trace.tool}-${i}`}><span className="trace-check">{trace.status === "running" ? "…" : trace.success ? "✓" : "!"}</span><span>{trace.tool.replaceAll("_", " ")}</span><span className="trace-status">{trace.status === "running" ? `${trace.tool.replaceAll("_", " ")}…` : trace.success ? "Done" : trace.error || "Could not complete"}</span>{trace.latencyMs ? <small>{(trace.latencyMs / 1000).toFixed(1)}s</small> : null}</div>)}</div> : null}{message.cards?.filter(card => card.ok).map((card, cardIndex) => <div className="genie-result-card" key={`${card.tool}-${cardIndex}`}>
                 {card.result?.restaurants?.length ? card.result.restaurants.map((place, placeIndex) => <RestaurantResultRow key={`${place.id}-${placeIndex}`} place={place}/>) : null}
                 {card.tool === "search_restaurants" && !card.result?.restaurants?.length ? <div className="genie-result-row"><span><strong>No matching restaurants found</strong><small>Try another area or broaden your preferences.</small></span></div> : null}
-                {card.result?.dishes?.map(dish => <Link className="genie-result-row" href={`/restaurants/${card.result?.restaurant?.id || "restaurants"}`} key={dish.id}><span><strong>{dish.name}</strong><small>{dish.isVeg ? "Vegetarian" : "Non-vegetarian"}{dish.isJainFriendly ? " · Jain friendly" : ""}{dish.allergens.length ? ` · Allergens: ${dish.allergens.join(", ")}` : ""}</small></span><b>{money(Math.round(dish.price * 100))}</b></Link>)}
+                {card.tool === "get_menu" && !card.result?.dishes?.length ? <div className="genie-result-row"><span><strong>No matching dishes found</strong><small>Try another dish name or ask Genie to browse the full menu.</small></span></div> : null}
+                {card.result?.dishes?.map(dish => <GenieDishResultRow key={dish.id} dish={dish} restaurantId={card.result?.restaurant?.id}/>)}
                 {card.tool === "view_cart" && <Link className="genie-result-row" href="/cart"><span><strong>{card.result?.items?.length ? `${card.result.items.length} cart items` : "Your cart is empty"}</strong><small>{card.result?.items?.map(item => `${item.quantity}? ${item.name}`).join(" ? ")}</small></span><b>{money(Math.round((card.result?.total || 0) * 100))}</b></Link>}
                 {(card.tool === "place_order" || card.tool === "track_order") && card.result?.orderId && <Link className="genie-result-row" href={`/orders/${card.result.orderId}`}><span><strong>Order {card.result.orderNumber || "details"}</strong><small>{card.result.status?.replaceAll("_", " ") || "View order status"}</small></span><b>Track order ?</b></Link>}
               </div>)}<div className="message-bubble">{message.role === "assistant" ? <ConversationText content={message.content} restaurants={message.cards?.flatMap(card => card.tool === "search_restaurants" ? card.result?.restaurants ?? [] : []) ?? []}/> : message.content}</div>{message.role === "assistant" && <button className="quiet-button speak-button" onClick={() => void speak(plainConversationText(message.content))} aria-label={speechLoading ? "Generating speech" : speaking ? "Pause Genie response" : "Play Genie response aloud"} title={speechLoading ? "Generating speech" : speaking ? "Pause" : "Play aloud"} disabled={speechLoading}>{speechLoading ? <LoaderCircle size={17} className="icon-spin"/> : speaking ? <Pause size={17} fill="currentColor"/> : <Volume2 size={18}/>}</button>}</div></div>)}{(busy || voiceBusy) && <div className="message-row assistant"><span className="message-avatar">✦</span><div className="message-bubble thinking"><i/><i/><i/> <span>{voiceBusy ? "Transcribing your message…" : messages[messages.length - 1]?.traces?.some(trace => trace.status === "running") ? "Searching restaurants and checking your preferences…" : "Preparing your recommendations…"}</span></div></div>}<div ref={end}/></div>}{error && <div className="chat-error" role="alert">{error}</div>}</div>

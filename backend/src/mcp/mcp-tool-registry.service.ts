@@ -121,9 +121,10 @@ export class McpToolRegistryService {
       'get_menu',
       {
         title: 'Get restaurant menu',
-        description: 'Retrieve a restaurant menu with dietary and allergen information for each dish. Profile-restricted dishes are filtered out.',
+        description: 'Search a restaurant menu by dish name or retrieve dishes by category. Profile-restricted dishes are filtered out.',
         inputSchema: {
           restaurantId: z.string().min(1),
+          q: z.string().trim().min(1).max(100).optional().describe('Dish name or search phrase'),
           category: z.string().optional(),
           maxPrice: z.number().int().positive().optional().describe('Max dish price in rupees'),
           page: z.number().int().min(1).optional(),
@@ -290,6 +291,7 @@ export class McpToolRegistryService {
     }
     const restaurant = await this.restaurantsService.getById(args.restaurantId as string, deliveryLocation);
     const dishes = await this.restaurantsRepository.findDishesForRestaurant(args.restaurantId as string, {
+      q: args.q as string | undefined,
       category: args.category as string | undefined,
       maxPrice: args.maxPrice !== undefined ? Number(args.maxPrice) * 100 : undefined,
     });
