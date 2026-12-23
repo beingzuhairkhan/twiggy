@@ -18,7 +18,10 @@ export function FavoriteButton({ kind, id }: Favorite) {
       return { previous };
     },
     onError: (error, _next, context) => { client.setQueryData(["favorites"], context?.previous); toast.error(error instanceof ApiError && error.status === 401 ? "Sign in to save favourites." : "Could not update favourites."); },
-    onSuccess: data => client.setQueryData(["favorites"], data),
+    onSuccess: data => {
+      client.setQueryData(["favorites"], data);
+      void client.invalidateQueries({ queryKey: ["favorite-items"] });
+    },
   });
   return <button className={`favorite-toggle ${saved ? "saved" : ""}`} type="button" aria-label={saved ? "Remove from favourites" : "Save to favourites"} aria-pressed={saved} disabled={mutation.isPending} onClick={() => { if (!session.access) { toast.error("Sign in to save favourites."); return; } mutation.mutate(!saved); }}>{saved ? "♥" : "♡"}</button>;
 }

@@ -18,19 +18,31 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const clearCart = useCartStore(state => state.clear);
   const [count, setCount] = useState(0);
   const [ready, setReady] = useState(false);
+  const [deliveryCity, setDeliveryCity] = useState("");
   useEffect(() => {
     const sync = async () => {
       setReady(true);
+      const owner = session.owner;
+      const cityKey = owner ? `twiggy_delivery_city_${owner}` : null;
+      setDeliveryCity(cityKey ? sessionStorage.getItem(cityKey) ?? "" : "");
       if (!session.access) { syncUser(null); clearCart(); setCount(0); if (/^\/(genie|restaurants|search|cart|checkout|orders|favorites|profile|settings|onboarding)(\/|$)/.test(path)) router.replace(`/login?next=${encodeURIComponent(path)}`); return; }
       try {
         const me = await api<User>("/api/auth/me");
         syncUser(me);
+        const city = me.city?.trim() ?? "";
+        if (cityKey) {
+          if (city) sessionStorage.setItem(cityKey, city);
+          else sessionStorage.removeItem(cityKey);
+        }
+        setDeliveryCity(city);
         const cart = await api<Cart>("/api/cart");
         setCart(cart); setCount(cart?.items.reduce((n, item) => n + item.quantity, 0) ?? 0);
       } catch (error) {
         clearCart();
         setCount(0);
         if (error instanceof ApiError && error.status === 401) {
+          if (cityKey) sessionStorage.removeItem(cityKey);
+          setDeliveryCity("");
           session.clear();
           syncUser(null);
           if (/^\/(genie|restaurants|search|cart|checkout|orders|favorites|profile|settings|onboarding)(\/|$)/.test(path)) router.replace(`/login?next=${encodeURIComponent(path)}`);
@@ -57,7 +69,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <div className="side-bottom"><div className="side-caption">ACCOUNT</div><Link className={`nav-item ${path === "/profile" ? "active" : ""}`} href="/profile"><span className="nav-icon">◉</span>Profile</Link><Link className="nav-item" href="/settings"><span className="nav-icon">⚙</span>Settings</Link><div className="side-promo"><span className="promo-spark">✧</span><strong>A little magic<br/>goes a long way.</strong><span>Let Genie find your next favourite.</span><Link href="/genie">Talk to Genie <span>↗</span></Link></div>
       {ready && <div className="account-row">{user ? <><div className="avatar">{user.name.slice(0, 1).toUpperCase()}</div><div className="account-copy"><strong>{user.name}</strong><span>{user.email}</span></div><button className="icon-button tiny" aria-label="Sign out" onClick={logout}>↗</button></> : <><div className="avatar ghost">✦</div><div className="account-copy"><strong>Your account</strong><span>Sign in to get started</span></div><Link className="login-mini" href="/login">Log in</Link></>}</div>}</div>
     </aside>
-    <main className="main-shell"><header className="topbar"><div className="location"><span className="pin">⌖</span><div><span className="top-label">DELIVERING TO</span><strong>{user?.city || "Bengaluru"} <span className="chevron">⌄</span></strong></div></div><div className="top-actions"><Link href="/search" className="top-search"><span>⌕</span><span>Search restaurants and cuisines...</span><kbd>⌘ K</kbd></Link><Link href="/cart" className="cart-button"><span>▱</span> Cart {count > 0 && <b>{count}</b>}</Link>{user ? <Link href="/profile" className="top-avatar">{user.name.slice(0,1).toUpperCase()}</Link> : <Link href="/login" className="button button-dark button-small">Sign in</Link>}</div></header><div className="page-content">{children}</div></main>
+    <main className="main-shell"><header className="topbar"><div className="location"><span className="pin">⌖</span><div><span className="top-label">DELIVERING TO</span><strong>{user?.city || deliveryCity || "Bengaluru"} <span className="chevron">⌄</span></strong></div></div><div className="top-actions"><Link href="/search" className="top-search"><span>⌕</span><span>Search restaurants and cuisines...</span><kbd>⌘ K</kbd></Link><Link href="/cart" className="cart-button"><span>▱</span> Cart {count > 0 && <b>{count}</b>}</Link>{user ? <Link href="/profile" className="top-avatar">{user.name.slice(0,1).toUpperCase()}</Link> : <Link href="/login" className="button button-dark button-small">Sign in</Link>}</div></header><div className="page-content">{children}</div></main>
     <nav className="mobile-nav">{nav.slice(0,4).map(([label, href, icon]) => <Link key={href} href={href} className={path === href ? "selected" : ""}><span>{icon}</span>{label}</Link>)}<Link href="/cart" className={path === "/cart" ? "selected" : ""}><span>▱{count > 0 && <i>{count}</i>}</span>Cart</Link></nav>
   </div>;
 }
