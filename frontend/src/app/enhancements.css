@@ -20,6 +20,8 @@
 @keyframes wave{from{transform:scaleY(.65)}to{transform:scaleY(1.2)}}
 .composer-mic.recording{background:#fce7e3;color:#b63f34;border-radius:50%}
 .filter-chip:focus-within,.favorite-toggle:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+.veg-indicator>.jain-tag{display:inline-flex;align-items:center;width:auto;height:auto;padding:3px 6px;border:0;border-radius:999px;font-size:8px;line-height:1;letter-spacing:.2px;white-space:nowrap}
+.veg-indicator>.jain-tag:after{content:none}
 .detail-hero{position:relative;padding-right:60px}
 .dish-title-button{padding:0;border:0;background:transparent;text-align:left;font-weight:700;font-size:12px;cursor:pointer}
 .dish-title-button:hover{color:var(--coral-dark)}
