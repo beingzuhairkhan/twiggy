@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { LoaderCircle, Pause, Plus, ShoppingCart, Trash2, Volume2, X } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { API_URL, api, money, session, type Cart } from "@/lib/api";
+import { normalizeGenieMessage } from "@/lib/genie-message";
 import { useGenieStore } from "@/stores/genie.store";
 import { useUIStore } from "@/stores/ui.store";
 
@@ -215,7 +216,7 @@ function GenieView() {
   const send = async (value = text) => {
     if (!value.trim() || busy || voiceBusy) return;
     if (!session.access) { router.push(`/login?next=${encodeURIComponent("/genie")}`); return; }
-    const message = value.trim();
+    const message = normalizeGenieMessage(value);
     audio.current?.pause(); setSpeaking(false);
     setText(""); setError(""); setMessages(current => [...current, { role: "user", content: message }, { role: "assistant", content: "", traces: [] }]); setBusy(true);
     const controller = new AbortController(); requestController.current = controller;
