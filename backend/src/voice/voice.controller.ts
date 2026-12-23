@@ -16,7 +16,7 @@ const ALLOWED_AUDIO_TYPES = ['audio/wav', 'audio/x-wav', 'audio/mpeg', 'audio/mp
 
 export class SpeakDto {
   @IsString()
-  @MaxLength(2000)
+  @MaxLength(2500)
   text!: string;
 }
 

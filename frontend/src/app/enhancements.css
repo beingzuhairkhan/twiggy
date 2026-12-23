@@ -58,6 +58,61 @@
 .chat-cart{background:#fff;color:var(--ink);cursor:pointer}
 :root[data-theme="dark"] .chat-cart{background:#292822;color:var(--ink)}
 @media(max-width:620px){.menu-categories{top:55px}.dish-dialog{padding:19px}.dish-dialog-image{margin:-19px -19px 16px;height:145px}.dialog-actions{align-items:stretch;flex-direction:column}.dialog-actions>.button{width:100%}}
+.filter-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:12px 0 20px}
+.filter-row>.filter-chip{min-height:38px;display:inline-flex;align-items:center;justify-content:center;gap:7px;max-width:100%;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-size:12px;line-height:1.2;white-space:nowrap}
+.filter-row>input.filter-chip{width:140px;text-align:left;justify-content:flex-start}
+.filter-row>label.filter-chip select{min-width:52px;max-width:110px}
+.filter-row>.sort-select{min-width:112px}
+.filter-row>.filter-chip:focus-visible{outline:2px solid var(--coral);outline-offset:2px}
+.mobile-cart-icon{display:inline-flex;align-items:center;justify-content:center}
+.discover-page .hero{height:auto;min-height:370px;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:stretch;gap:0}
+.discover-page .hero-copy{min-width:0;padding:40px 32px 32px 48px;display:flex;flex-direction:column;justify-content:center}
+.discover-page .hero h1{font-size:50px;line-height:1.02;margin:16px 0 13px}
+.discover-page .hero-copy>p{font-size:15px;line-height:1.6}
+.hero-prompt{height:48px;display:flex;align-items:center;gap:9px;margin-top:18px;padding:0 7px 0 12px;border:1px solid #e6e2d8;border-radius:8px;background:#fff;color:#8b867c}
+.hero-prompt input{flex:1;min-width:0;border:0;outline:0;background:transparent;color:var(--ink);font-size:13px}
+.hero-prompt input::placeholder{color:#aaa69e}
+.hero-prompt .voice-small{display:grid;place-items:center;width:34px;height:34px;padding:0}
+.hero-prompt .prompt-send{display:grid;place-items:center;flex:0 0 34px;height:34px}
+.discover-page .prompt-suggestions{justify-content:flex-start;margin-top:12px}
+.discover-page .prompt-suggestions button{height:30px;font-size:10px}
+.hero-art{position:relative;min-width:0;min-height:370px;overflow:hidden;border-radius:0 14px 14px 0;background:#79553a}
+.hero-art:after{position:absolute;inset:0;content:"";background:linear-gradient(0deg,#1b1711b8,transparent 58%),linear-gradient(90deg,#1b17111c,transparent 45%);pointer-events:none}
+.hero-art-image{object-fit:cover;object-position:center}
+.hero-art-caption{position:absolute;z-index:1;left:25px;bottom:24px;display:grid;gap:5px;color:#fff}
+.hero-art-caption span{font-size:10px;letter-spacing:1.5px;color:#ffffffd1}
+.hero-art-caption strong{font:23px Georgia,serif}
+html body{font-size:15px}
+.app-frame .page-title-row h1{font-size:42px}
+.discover-page .section-heading h2{font-size:28px}
+.discover-page .hero h1{font-size:50px}
+.restaurant-card .restaurant-head h3{font-size:13px}
+.inner-page .step-content h2{font-size:16px}
+.inner-page .dish-title-button{font-size:13px}
+@media(max-width:900px){
+  .discover-page .hero{min-height:330px;grid-template-columns:minmax(0,1fr) minmax(0,.9fr)}
+  .discover-page .hero-copy{padding:30px 22px}
+  .discover-page .hero h1{font-size:42px}
+  .hero-art{min-height:330px}
+}
+@media(max-width:620px){
+  .filter-row{gap:7px}
+  .filter-row>.filter-chip{flex:1 1 auto;min-width:0;justify-content:center;padding:0 9px;font-size:11px}
+  .filter-row>input.filter-chip{flex:1 1 125px;width:auto;min-width:115px}
+  .filter-row>label.filter-chip select{min-width:42px;max-width:90px}
+  .app-frame .page-title-row h1{font-size:34px}
+  .discover-page .section-heading h2{font-size:25px}
+  .restaurant-card .restaurant-head h3{font-size:11px}
+  .inner-page .step-content h2{font-size:15px}
+  .inner-page .dish-title-button{font-size:12px}
+  .discover-page .hero{min-height:0;display:flex;flex-direction:column}
+  .discover-page .hero-copy{padding:25px 20px 20px}
+  .discover-page .hero h1{font-size:40px}
+  .discover-page .hero-copy>p{font-size:13px}
+  .hero-art{flex:0 0 190px;min-height:190px;border-radius:0 0 11px 11px}
+  .hero-art-caption{left:16px;bottom:15px}
+  .hero-art-caption strong{font-size:19px}
+}
 .restaurant-cover:before{display:none}
 .genie-result-card{display:grid;gap:1px;min-width:min(100%,340px);margin:9px 0;border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden}
 .genie-result-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;border-bottom:1px solid var(--line)}

@@ -135,7 +135,7 @@ function GenieView() {
     if (audio.current && !audio.current.paused) { audio.current.pause(); setSpeaking(false); return; }
     if (audio.current?.paused && audio.current.currentTime > 0) { await audio.current.play(); setSpeaking(true); return; }
     try {
-      const result = await api<{ audioBase64: string; format: string }>("/api/voice/speak", { method: "POST", body: JSON.stringify({ text: content.slice(0, 2000) }) });
+      const result = await api<{ audioBase64: string; format: string }>("/api/voice/speak", { method: "POST", body: JSON.stringify({ text: content.slice(0, 2500) }) });
       const mime = result.format.includes("/") ? result.format : result.format === "wav" ? "audio/wav" : `audio/${result.format}`;
       const player = new Audio(`data:${mime};base64,${result.audioBase64}`);
       audio.current = player;

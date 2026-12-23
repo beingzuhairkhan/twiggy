@@ -30,6 +30,7 @@ async function bootstrap(): Promise<void> {
   app.enableCors({
     origin: corsOrigins.length > 0 ? corsOrigins : false,
     credentials: true,
+    exposedHeaders: ['mcp-session-id'],
   });
   app.setGlobalPrefix(apiPrefix, { exclude: ['/mcp', '/health', '/health/live', '/health/ready'] });
   app.useGlobalPipes(

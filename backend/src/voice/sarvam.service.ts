@@ -89,6 +89,14 @@ export class SarvamService implements VoiceProvider {
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     }
+    const normalizedText = text.trim().slice(0, 2500);
+    if (!normalizedText) {
+      throw new AppException(
+        ERROR_CODES.VOICE_PROVIDER_UNAVAILABLE,
+        'Speech synthesis requires non-empty text.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
     try {
@@ -98,14 +106,25 @@ export class SarvamService implements VoiceProvider {
           'api-subscription-key': this.apiKey ?? '',
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ text, model: 'bulbul:v2' }),
+        body: JSON.stringify({
+          text: normalizedText,
+          model: 'bulbul:v4-flash',
+          speaker: 'shubh_enhi_ads',
+          language_code: this.detectLanguage(normalizedText) === 'en-IN' ? 'en-IN' : 'hi-IN',
+        }),
         signal: controller.signal,
       });
       if (!res.ok) {
+        const errorBody = await res.text().catch(() => '');
+        this.logger.error(`Sarvam TTS failed (${res.status}): ${errorBody}`);
         throw new AppException(ERROR_CODES.VOICE_PROVIDER_UNAVAILABLE, `Sarvam TTS failed (${res.status}).`, HttpStatus.BAD_GATEWAY);
       }
       const data = (await res.json()) as { audio?: string; audios?: string[] };
       const audio = data.audio ?? data.audios?.[0];
+      if (!audio) {
+        this.logger.error('Sarvam TTS returned no audio data.');
+        throw new AppException(ERROR_CODES.VOICE_PROVIDER_UNAVAILABLE, 'Sarvam TTS returned no audio data.', HttpStatus.BAD_GATEWAY);
+      }
       return { audioBase64: audio ?? '', format: 'wav' };
     } catch (err) {
       if (err instanceof AppException) throw err;

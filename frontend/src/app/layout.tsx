@@ -8,6 +8,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Twiggy Genie — Your cravings. Your Genie. Your rules.",
   description: "Tell Genie what you’re craving. We’ll find the perfect meal.",
+  icons: { icon: "/icon.svg" },
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {
