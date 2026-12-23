@@ -173,8 +173,17 @@ export class GenieAgentService {
         }
 
         // Use concise summaries when the model did not provide a reply.
+        const restaurantLinks = executed.results.flatMap((result, index) =>
+          result.ok && calls[index]?.name === 'search_restaurants'
+            ? this.restaurantLinks(result.result ?? {})
+            : [],
+        );
         if (llmResult.content) {
           reply = llmResult.content;
+          const missingLinks = restaurantLinks.filter((link) => !reply.includes(link));
+          if (missingLinks.length > 0) {
+            reply += `\n\nView restaurants: ${missingLinks.join(' · ')}`;
+          }
         } else {
           reply = executed.results.map((result, index) => {
             if (!result.ok) {
@@ -261,14 +270,14 @@ export class GenieAgentService {
       if (total === 0) {
         return "I couldn't find restaurants matching those preferences. Try another area or broaden your search.";
       }
-      const names = restaurants.slice(0, 3).map((restaurant) => {
-        const name = this.displayToolText(restaurant.name) || 'Restaurant';
+      const names = restaurants.map((restaurant) => {
+        const linkedName = this.restaurantLink(restaurant);
         const details = [
           this.displayToolText(restaurant.cuisine),
           typeof restaurant.rating === 'number' ? `${restaurant.rating.toFixed(1)} stars` : '',
           typeof restaurant.etaMinutes === 'number' ? `about ${restaurant.etaMinutes} min` : '',
         ].filter(Boolean);
-        return details.length ? `${name} (${details.join(', ')})` : name;
+        return details.length ? `${linkedName} (${details.join(', ')})` : linkedName;
       });
       const suffix = total > names.length ? `, and ${total - names.length} more` : '';
       return `I found ${total} restaurant${total === 1 ? '' : 's'}${names.length ? `: ${names.join('; ')}${suffix}` : '.'}`;
@@ -321,5 +330,26 @@ export class GenieAgentService {
     return typeof value === 'string'
       ? value.replace(/<\/?untrusted_data>/gi, '').trim()
       : '';
+  }
+
+  private restaurantLink(restaurant: Record<string, unknown>): string {
+    const name = this.displayToolText(restaurant.name) || 'Restaurant';
+    const id = this.displayToolText(restaurant.id);
+    if (!id) return name;
+    const label = name.replace(/\\/g, '\\\\').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
+    return `[${label}](/restaurants/${encodeURIComponent(id)})`;
+  }
+
+  private restaurantLinks(result: Record<string, unknown>): string[] {
+    if (!Array.isArray(result.restaurants)) return [];
+    const seen = new Set<string>();
+    return result.restaurants.flatMap((item) => {
+      if (typeof item !== 'object' || item === null || Array.isArray(item)) return [];
+      const restaurant = item as Record<string, unknown>;
+      const id = this.displayToolText(restaurant.id);
+      if (!id || seen.has(id)) return [];
+      seen.add(id);
+      return [this.restaurantLink(restaurant)];
+    });
   }
 }
