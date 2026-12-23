@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, money, type Cart, type Dish, type Restaurant } from "@/lib/api";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { FavoriteButton } from "@/components/favorite-button";
 import { PageTitle, Spinner } from "@/components/shell";
 
@@ -17,6 +18,7 @@ export default function RestaurantDetail() {
   const { id } = useParams<{ id: string }>();
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedValue(query.trim(), 250);
   const [category, setCategory] = useState("");
   const [selected, setSelected] = useState<Dish | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -35,7 +37,7 @@ export default function RestaurantDetail() {
   const error = menuQuery.error instanceof Error ? menuQuery.error.message : "";
   useEffect(() => { if (selected) dialog.current?.showModal(); else if (dialog.current?.open) dialog.current.close(); }, [selected]);
 
-  const filtered = dishes.filter(dish => `${dish.name} ${dish.category ?? ""}`.toLowerCase().includes(query.toLowerCase().trim()));
+  const filtered = dishes.filter(dish => `${dish.name} ${dish.category ?? ""}`.toLowerCase().includes(debouncedQuery.toLowerCase()));
   const openDish = (dish: Dish) => { setQuantity(1); setSpice(""); setInstructions(""); setSelected(dish); };
   const add = async (dish: Dish, count = 1) => {
     setAdding(true); setNotice("");

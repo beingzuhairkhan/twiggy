@@ -4,15 +4,17 @@ import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api, money } from "@/lib/api";
+import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { PageTitle, Spinner } from "@/components/shell";
 type Order = { _id: string; orderNumber: string; status: string; total: number; createdAt: string; items: { dishId: string; name: string; quantity: number }[] };
 type OrderPage = { items: Order[]; total: number; page: number; limit: number };
 const PAGE_SIZE = 20;
 export default function Orders() {
   const client = useQueryClient(); const [page, setPage] = useState(1); const [query, setQuery] = useState(""); const [reordering, setReordering] = useState(""); const [reorderNote, setReorderNote] = useState("");
+  const debouncedQuery = useDebouncedValue(query.trim(), 250);
   const ordersQuery = useQuery({ queryKey: ["orders", page], queryFn: ({ signal }) => api<OrderPage>(`/api/orders?page=${page}&limit=${PAGE_SIZE}`, { signal }), staleTime: 10_000 });
   const orders = useMemo(() => ordersQuery.data?.items ?? [], [ordersQuery.data]); const total = ordersQuery.data?.total ?? 0;
-  const visible = useMemo(() => orders.filter(order => `${order.orderNumber} ${order.items.map(item => item.name).join(" ")}`.toLowerCase().includes(query.toLowerCase().trim())), [orders, query]);
+  const visible = useMemo(() => orders.filter(order => `${order.orderNumber} ${order.items.map(item => item.name).join(" ")}`.toLowerCase().includes(debouncedQuery.toLowerCase())), [orders, debouncedQuery]);
   const reorder = async (order: Order) => {
     setReordering(order._id); setReorderNote(""); const outcomes: { name: string; ok: boolean }[] = [];
     for (const item of order.items) { try { const dish = await api<{ isAvailable: boolean }>(`/api/dishes/${encodeURIComponent(item.dishId)}`); if (!dish.isAvailable) { outcomes.push({ name: item.name, ok: false }); continue; } await api("/api/cart/items", { method: "POST", body: JSON.stringify({ dishId: item.dishId, quantity: Math.min(10, item.quantity) }) }); outcomes.push({ name: item.name, ok: true }); } catch { outcomes.push({ name: item.name, ok: false }); } }

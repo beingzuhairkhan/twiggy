@@ -23,14 +23,16 @@ export function RestaurantBrowser() {
   const [sort, setSort] = useState(search.get("sort") === "fastest" ? "fastest" : search.get("sort") === "price" ? "price" : "rating");
   const [page, setPage] = useState(1);
   const q = useDebouncedValue(query.trim(), 250);
+  const debouncedCity = useDebouncedValue(city.trim(), 250);
+  const debouncedCuisine = useDebouncedValue(cuisine.trim(), 250);
   const params = useMemo(() => {
     const p = new URLSearchParams({ page: String(page), limit: String(PAGE_SIZE), sortBy: sort === "fastest" ? "eta" : sort === "price" ? "deliveryFee" : "rating" });
-    if (q) p.set("q", q); if (city.trim()) p.set("city", city.trim()); if (cuisine) p.set("cuisine", cuisine);
+    if (q) p.set("q", q); if (debouncedCity) p.set("city", debouncedCity); if (debouncedCuisine) p.set("cuisine", debouncedCuisine);
     if (vegOnly) p.set("vegOnly", "true"); if (jainFriendly) p.set("jainFriendly", "true"); if (openOnly) p.set("openOnly", "true");
     if (minRating) p.set("minRating", String(minRating)); if (maxPrice) p.set("maxPrice", String(maxPrice * 100));
     if (maxSpice) p.set("maxSpiceLevel", String(maxSpice)); if (maxEta) p.set("maxEtaMinutes", String(maxEta));
     return p;
-  }, [page, sort, q, city, cuisine, vegOnly, jainFriendly, openOnly, minRating, maxPrice, maxSpice, maxEta]);
+  }, [page, sort, q, debouncedCity, debouncedCuisine, vegOnly, jainFriendly, openOnly, minRating, maxPrice, maxSpice, maxEta]);
   const result = useQuery({ queryKey: ["restaurants", params.toString()], queryFn: ({ signal }) => restaurantService.search(params, signal), placeholderData: old => old });
   const items = result.data?.items ?? [];
   const total = result.data?.total ?? 0;

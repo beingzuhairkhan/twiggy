@@ -32,6 +32,10 @@ function canonicalAllergen(value: string): string {
   return ALLERGEN_ALIASES[normalized] ?? normalized;
 }
 
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 function allergenQueryValues(values: string[]): string[] {
   const canonical = values.map(canonicalAllergen);
   return [...new Set(canonical.flatMap((value) => [
@@ -58,9 +62,9 @@ export class RestaurantsRepository {
   ): Promise<{ items: RestaurantDocument[]; total: number }> {
     const query: FilterQuery<Restaurant> = {};
     if (filters.city) query.city = filters.city.toLowerCase();
-    if (filters.cuisine) query.cuisine = filters.cuisine.toLowerCase();
+    if (filters.cuisine?.trim()) query.cuisine = new RegExp(escapeRegex(filters.cuisine.trim()), 'i');
     if (filters.q?.trim()) {
-      const escaped = filters.q.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const escaped = escapeRegex(filters.q.trim());
       const regex = new RegExp(escaped, 'i');
       const matchingDishRestaurants = await this.dishModel.distinct('restaurantId', { isAvailable: true, name: regex });
       query.$or = [{ name: regex }, { cuisine: regex }, { description: regex }, { _id: { $in: matchingDishRestaurants } }];
