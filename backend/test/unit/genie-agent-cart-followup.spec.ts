@@ -8,31 +8,36 @@ function createAgent(
   options: {
     toolCalls?: { id: string; name: string; arguments: string }[];
     history?: { role: string; content: string }[];
+    executionResponses?: unknown[];
   } = {},
 ) {
-  const toolExecutor = {
-    executeForTurn: jest.fn()
-      .mockResolvedValueOnce({
-        results: [{
-          ok: true,
-          result: {
-            restaurant: { id: 'restaurant-1', name: 'Tadka Cafe 56' },
-            dishes,
-          },
-        }],
-        traces: [],
-      })
-      .mockResolvedValueOnce({
-        results: [{
-          ok: true,
-          result: {
-            items: [{ dishId: 'dish-1', name: 'Prawn Curry', quantity: 1, itemTotal: 706 }],
-            total: 706,
-          },
-        }],
-        traces: [],
-      }),
-  };
+  const defaultResponses = [
+    {
+      results: [{
+        ok: true,
+        result: {
+          restaurant: { id: 'restaurant-1', name: 'Tadka Cafe 56' },
+          dishes,
+        },
+      }],
+      traces: [],
+    },
+    {
+      results: [{
+        ok: true,
+        result: {
+          items: [{ dishId: 'dish-1', name: 'Prawn Curry', quantity: 1, itemTotal: 706 }],
+          total: 706,
+        },
+      }],
+      traces: [],
+    },
+  ];
+  const executeForTurn = jest.fn();
+  for (const response of options.executionResponses ?? defaultResponses) {
+    executeForTurn.mockResolvedValueOnce(response);
+  }
+  const toolExecutor = { executeForTurn };
   const conversationService = {
     getOrCreate: jest.fn().mockResolvedValue({ conversationId: 'conversation-1' }),
     appendMessage: jest.fn(),
@@ -160,5 +165,107 @@ describe('Genie add-to-cart follow-up', () => {
     expect(result.reply).toContain('Which restaurant should I use?');
     expect(result.reply).toContain('Prawn Curry');
     expect(result.reply).not.toContain('which dish');
+  });
+
+  it('searches returned restaurant menus when the model mistakenly searches restaurants for a dish add', async () => {
+    const restaurants = [
+      { id: '6b2b9556c3ca36acd2e10f65', name: 'Desi Kitchen 74' },
+      { id: '6b2b9556c3ca36acd2e10f1d', name: 'Dosa Express 2' },
+      { id: '6b2b9556c3ca36acd2e10f7d', name: 'Dosa Junction 98' },
+    ];
+    const { agent, toolExecutor } = createAgent([], {
+      toolCalls: [{
+        id: 'restaurant-search',
+        name: 'search_restaurants',
+        arguments: JSON.stringify({ cuisine: 'south indian', limit: 3 }),
+      }],
+      executionResponses: [
+        { results: [{ ok: true, result: { total: 3, restaurants } }], traces: [] },
+        { results: [{ ok: true, result: { restaurant: restaurants[0], dishes: [] } }], traces: [] },
+        { results: [{ ok: true, result: { restaurant: restaurants[1], dishes: [{ id: 'mutton-dish', name: 'Mutton Biryani', price: 520, isAvailable: true }] } }], traces: [] },
+        { results: [{ ok: true, result: { restaurant: restaurants[2], dishes: [] } }], traces: [] },
+        { results: [{ ok: true, result: { items: [{ dishId: 'mutton-dish', name: 'Mutton Biryani', quantity: 1 }], total: 546 } }], traces: [] },
+      ],
+    });
+
+    const result = await agent.handleMessage({
+      userId: 'user-1',
+      message: 'add this Mutton Biryani',
+    });
+
+    expect(toolExecutor.executeForTurn).toHaveBeenCalledTimes(5);
+    expect(toolExecutor.executeForTurn.mock.calls[1][1]).toEqual([{
+      name: 'get_menu',
+      args: { restaurantId: restaurants[0].id, q: 'Mutton Biryani' },
+    }]);
+    expect(toolExecutor.executeForTurn.mock.calls[4][1]).toEqual([{
+      name: 'add_to_cart',
+      args: { dishId: 'mutton-dish', quantity: 1 },
+    }]);
+    expect(result.reply).toContain('Added 1 × Mutton Biryani to your cart.');
+    expect(result.toolResults?.map((tool) => tool.tool)).toEqual(['add_to_cart']);
+  });
+
+  it('asks which restaurant when an exact dish exists in more than one searched menu', async () => {
+    const restaurants = [
+      { id: '6b2b9556c3ca36acd2e10f65', name: 'Desi Kitchen 74' },
+      { id: '6b2b9556c3ca36acd2e10f1d', name: 'Dosa Express 2' },
+    ];
+    const { agent, toolExecutor } = createAgent([], {
+      toolCalls: [{
+        id: 'restaurant-search',
+        name: 'search_restaurants',
+        arguments: JSON.stringify({ limit: 2 }),
+      }],
+      executionResponses: [
+        { results: [{ ok: true, result: { total: 2, restaurants } }], traces: [] },
+        { results: [{ ok: true, result: { restaurant: restaurants[0], dishes: [{ id: 'dish-1', name: 'Mutton Biryani', price: 520, isAvailable: true }] } }], traces: [] },
+        { results: [{ ok: true, result: { restaurant: restaurants[1], dishes: [{ id: 'dish-2', name: 'Mutton Biryani', price: 610, isAvailable: true }] } }], traces: [] },
+      ],
+    });
+
+    const result = await agent.handleMessage({
+      userId: 'user-1',
+      message: 'add this Mutton Biryani',
+    });
+
+    expect(toolExecutor.executeForTurn).toHaveBeenCalledTimes(3);
+    expect(result.reply).toContain('multiple exact matches');
+    expect(result.reply).toContain('Desi Kitchen 74');
+    expect(result.reply).toContain('Dosa Express 2');
+    expect(result.reply).toContain('Your cart has not been changed.');
+  });
+
+  it('does not show unrelated restaurant recommendations when the requested dish is unavailable', async () => {
+    const restaurants = [
+      { id: '6b2b9556c3ca36acd2e10f65', name: 'Desi Kitchen 74' },
+      { id: '6b2b9556c3ca36acd2e10f1d', name: 'Dosa Express 2' },
+      { id: '6b2b9556c3ca36acd2e10f7d', name: 'Dosa Junction 98' },
+    ];
+    const { agent, toolExecutor } = createAgent([], {
+      toolCalls: [{
+        id: 'restaurant-search',
+        name: 'search_restaurants',
+        arguments: JSON.stringify({ cuisine: 'south indian', limit: 3 }),
+      }],
+      executionResponses: [
+        { results: [{ ok: true, result: { total: 3, restaurants } }], traces: [] },
+        ...restaurants.map((restaurant) => ({
+          results: [{ ok: true, result: { restaurant, dishes: [] } }],
+          traces: [],
+        })),
+      ],
+    });
+
+    const result = await agent.handleMessage({
+      userId: 'user-1',
+      message: 'add this Mutton Biryani',
+    });
+
+    expect(toolExecutor.executeForTurn).toHaveBeenCalledTimes(4);
+    expect(result.reply).toContain('couldn\'t find an available exact match');
+    expect(result.reply).toContain('Which restaurant should I check?');
+    expect(result.reply).not.toContain('Desi Kitchen 74');
+    expect(result.toolResults).toEqual([]);
   });
 });
