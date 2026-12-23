@@ -30,14 +30,14 @@ export default function RestaurantDetail() {
   const menuQuery = useQuery({ queryKey: ["menu", id, page, category], queryFn: ({ signal }) => api<MenuResponse>(`/api/restaurants/${encodeURIComponent(id)}/menu?page=${page}&limit=${PAGE_SIZE}${category ? `&category=${encodeURIComponent(category)}` : ""}`, { signal }), staleTime: 30_000 });
   const categoriesQuery = useQuery({ queryKey: ["menu-categories", id], queryFn: ({ signal }) => api<string[]>(`/api/restaurants/${encodeURIComponent(id)}/menu/categories`, { signal }), staleTime: 60_000 });
   const restaurant = menuQuery.data?.restaurant ?? null;
-  const dishes = menuQuery.data?.dishes ?? [];
+  const dishes = Array.isArray(menuQuery.data?.dishes) ? menuQuery.data.dishes : [];
   const total = menuQuery.data?.total ?? 0;
-  const menuCategories = categoriesQuery.data ?? [];
+  const menuCategories = Array.isArray(categoriesQuery.data) ? categoriesQuery.data : [];
   const loading = menuQuery.isPending;
   const error = menuQuery.error instanceof Error ? menuQuery.error.message : "";
   useEffect(() => { if (selected) dialog.current?.showModal(); else if (dialog.current?.open) dialog.current.close(); }, [selected]);
 
-  const filtered = dishes.filter(dish => `${dish.name} ${dish.category ?? ""}`.toLowerCase().includes(debouncedQuery.toLowerCase()));
+  const filtered = dishes.filter(dish => `${dish.name ?? ""} ${dish.category ?? ""}`.toLowerCase().includes(debouncedQuery.toLowerCase()));
   const openDish = (dish: Dish) => { setQuantity(1); setSpice(""); setInstructions(""); setSelected(dish); };
   const add = async (dish: Dish, count = 1) => {
     setAdding(true);
@@ -55,4 +55,61 @@ export default function RestaurantDetail() {
 
   if (loading && !restaurant) return <div className="loading-page"><Spinner/> Loading the menu</div>;
   if (!restaurant) return <div className="inner-page"><PageTitle eyebrow="RESTAURANT" title="This menu is unavailable."/>{error && <div className="page-error">{error}</div>}<Link href="/restaurants" className="text-link">← Browse restaurants</Link></div>;
+  return <div className="inner-page">
+    <div className="detail-hero">
+      <FavoriteButton kind="restaurant" id={id}/>
+      <div>
+        <div className="eyebrow">{(restaurant.cuisine ?? "Restaurant").toUpperCase()} · {(restaurant.city ?? "").toUpperCase()}</div>
+        <h1>{restaurant.name}</h1>
+        <p>{restaurant.description}</p>
+        <div className="detail-facts"><span>★ {Number(restaurant.rating ?? 0).toFixed(1)}</span><span>{restaurant.eta?.totalMinutes ?? restaurant.averagePreparationTime} min</span><span>{restaurant.isOpen ? "Open now" : "Closed"}</span></div>
+      </div>
+    </div>
+    {error && <div className="page-error" role="alert" style={{ marginTop: 12 }}>{error}</div>}
+    <div className="detail-content">
+      <section>
+        <div className="menu-heading">
+          <div><div className="eyebrow">MADE WITH A LITTLE EXTRA CARE</div><h2 className="menu-category">The menu <span>({total})</span></h2></div>
+          <label className="menu-search-label"><span className="sr-only">Search dishes</span><input className="menu-search" placeholder="Find a dish on this page…" value={query} onChange={event => setQuery(event.target.value)}/></label>
+        </div>
+        {menuCategories.length > 0 && <nav className="menu-categories" aria-label="Menu categories">
+          <button className={!category ? "active" : ""} onClick={() => { setPage(1); setCategory(""); }}>All</button>
+          {menuCategories.map(value => <button key={value} className={category === value ? "active" : ""} onClick={() => { setPage(1); setCategory(value); }}>{value}</button>)}
+        </nav>}
+        {loading ? <div className="loading-page"><Spinner/> Loading dishes</div> : filtered.length ? <div className="dish-list">
+          {filtered.map((dish, index) => {
+            const allergens = Array.isArray(dish.allergens) ? dish.allergens : [];
+            return <article className="dish-card" key={dish._id}>
+              <FavoriteButton kind="dish" id={dish._id}/>
+              <div className={`dish-card-visual dish-thumb-${index % 4}`}>
+                <Image src={dish.imageUrl || `https://images.unsplash.com/${["photo-1547592180-85f173990554", "photo-1512621776951-a57141f2eefd", "photo-1569718212165-3a8278d5f624", "photo-1555939594-58d7cb561ad1"][index % 4]}?auto=format&fit=crop&w=240&q=75`} alt="" width={88} height={88} unoptimized/>
+              </div>
+              <div className="dish-card-body">
+                <div className="veg-indicator"><span className={dish.isVeg ? "veg" : "nonveg"}/>{dish.isVeg ? "VEG" : "NON-VEG"}{dish.isJainFriendly && <span className="jain-tag">JAIN FRIENDLY</span>}</div>
+                <button className="dish-title-button" onClick={() => openDish(dish)}>{dish.name}</button>
+                <p>{dish.description || "A freshly prepared favourite."}</p>
+                <p className="dish-allergens">{allergens.length ? `Contains: ${allergens.join(", ")}` : "Allergen information was not supplied."} · Spice {dish.spiceLevel}/3</p>
+                <div className="dish-card-foot"><b>{money(dish.price)}</b><button className="text-link" onClick={() => openDish(dish)}>Details</button><button className="add-dish" disabled={!dish.isAvailable || adding} onClick={() => void add(dish)}>{!dish.isAvailable ? "Unavailable" : "＋ Add"}</button></div>
+              </div>
+            </article>;
+          })}
+        </div> : <div className="empty-state"><h2>No dishes match.</h2><p>Try a different search or menu category.</p><button className="button button-dark" onClick={() => { setQuery(""); setCategory(""); setPage(1); }}>Clear menu filters</button></div>}
+        {!loading && total > PAGE_SIZE && <div className="pagination"><button className="quiet-button" disabled={page <= 1} onClick={() => setPage(value => value - 1)}>Previous</button><span>Page {page} of {Math.ceil(total / PAGE_SIZE)}</span><button className="quiet-button" disabled={page * PAGE_SIZE >= total} onClick={() => setPage(value => value + 1)}>Next</button></div>}
+      </section>
+      <aside className="detail-sidebar-card"><div className="eyebrow">A FEW GOOD DETAILS</div><h3>{restaurant.isOpen ? "Open and cooking." : "Closed for now."}</h3><p>{restaurant.address || restaurant.city}</p><div className="status-row"><span>Delivery estimate</span><b>{restaurant.eta?.totalMinutes ?? restaurant.averagePreparationTime} min</b></div><div className="status-row"><span>Delivery fee</span><b>{money(restaurant.deliveryFee)}</b></div><Link href="/cart" className="button button-coral" style={{ width: "100%", marginTop: 13 }}>View your cart ↗</Link></aside>
+    </div>
+    <dialog ref={dialog} className="dish-dialog" aria-labelledby="dish-dialog-title" onClose={() => setSelected(null)}>
+      <button className="dialog-close" aria-label="Close dish details" onClick={() => setSelected(null)}>×</button>
+      {selected && <>
+        <div className="dish-dialog-image"><Image src={selected.imageUrl || "https://images.unsplash.com/photo-1547592180-85f173990554?auto=format&fit=crop&w=900&q=80"} alt="" width={520} height={240} unoptimized/></div>
+        <div className="eyebrow">{selected.isVeg ? "VEGETARIAN" : "NON-VEGETARIAN"}{selected.isJainFriendly ? " · JAIN FRIENDLY" : ""}</div>
+        <h2 id="dish-dialog-title">{selected.name}</h2><p>{selected.description || "A freshly prepared favourite."}</p>
+        <div className="dish-dialog-facts"><span>Spice level <b>{selected.spiceLevel}/3</b></span><span>Rating <b>{Number(selected.rating ?? 0).toFixed(1)} / 5</b></span><span>Price <b>{money(selected.price)}</b></span></div>
+        <div className="dish-dialog-allergens"><strong>Allergen information</strong><p>{selected.allergens?.length ? `Contains: ${selected.allergens.join(", ")}` : "No allergens are listed. Check with the restaurant if you have an allergy."}</p></div>
+        <label className="dish-customization">Spice preference for this dish<select value={spice} onChange={event => setSpice(event.target.value)}><option value="">Restaurant recipe</option><option value="mild">Mild</option><option value="medium">Medium</option><option value="hot">Hot</option></select></label>
+        <label className="dish-customization">Special instructions (optional)<input value={instructions} maxLength={160} onChange={event => setInstructions(event.target.value)} placeholder="For example, pack chutney separately"/></label>
+        <div className="dialog-actions"><div className="qty-control"><button aria-label="Decrease quantity" disabled={quantity <= 1} onClick={() => setQuantity(value => Math.max(1, value - 1))}>−</button><b>{quantity}</b><button aria-label="Increase quantity" disabled={quantity >= 10} onClick={() => setQuantity(value => Math.min(10, value + 1))}>+</button></div><button className="button button-coral" disabled={!selected.isAvailable || adding} onClick={() => void add(selected, quantity)}>{adding ? "Adding…" : `Add ${quantity} · ${money(selected.price * quantity)}`}</button></div>
+      </>}
+    </dialog>
+  </div>;
 }
