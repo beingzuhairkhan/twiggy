@@ -163,6 +163,7 @@ export class RestaurantsRepository {
       vegOnly?: boolean;
       dietaryPreference?: string;
       allergens?: string[];
+      q?: string;
       page: number;
       limit: number;
     },
@@ -190,11 +191,12 @@ export class RestaurantsRepository {
 
   private buildDishQuery(
     restaurantId: string,
-    opts: { category?: string; maxPrice?: number; vegOnly?: boolean; dietaryPreference?: string; allergens?: string[] },
+    opts: { category?: string; maxPrice?: number; vegOnly?: boolean; dietaryPreference?: string; allergens?: string[]; q?: string },
   ): FilterQuery<Dish> | null {
     if (!Types.ObjectId.isValid(restaurantId)) return null;
     const query: FilterQuery<Dish> = { restaurantId: new Types.ObjectId(restaurantId) };
     if (opts.category) query.category = opts.category;
+    if (opts.q?.trim()) query.name = new RegExp(escapeRegex(opts.q.trim()), 'i');
     if (opts.maxPrice !== undefined) query.price = { $lte: opts.maxPrice };
     if (opts.vegOnly || opts.dietaryPreference === 'veg' || opts.dietaryPreference === 'jain') query.isVeg = true;
     if (opts.dietaryPreference === 'jain') query.isJainFriendly = true;

@@ -105,6 +105,7 @@ export class RestaurantsService {
           vegOnly: filters.vegOnly,
           dietaryPreference: profile.dietaryPreference,
           allergens: profile.allergens,
+          q: filters.q,
           page,
           limit,
         }),

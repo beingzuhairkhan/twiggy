@@ -93,6 +93,9 @@ export class CartService {
       this.cartRepository.findActiveByUser(userId),
     ]);
     if (!dish) throw new NotFoundError(ERROR_CODES.DISH_NOT_FOUND, 'Dish not found.');
+    const restaurant = await this.restaurantsRepository.findById(String(dish.restaurantId));
+    if (!restaurant) throw new NotFoundError(ERROR_CODES.RESTAURANT_NOT_FOUND, 'Restaurant not found.');
+    if (!restaurant.isOpen) throw new DomainError(ERROR_CODES.RESTAURANT_CLOSED, 'This restaurant is currently closed.');
     if (!dish.isAvailable) throw new DomainError(ERROR_CODES.DISH_NOT_AVAILABLE, 'This dish is currently unavailable.');
     if (activeCart && activeCart.restaurantId && String(activeCart.restaurantId) !== String(dish.restaurantId)) {
       throw new DomainError(
@@ -100,13 +103,7 @@ export class CartService {
         'Your cart already contains items from another restaurant. Clear it before adding from a new restaurant.',
       );
     }
-
-    const [restaurant] = await Promise.all([
-      this.restaurantsRepository.findById(String(dish.restaurantId)),
-      activeCart ? this.assertCartAllowed(activeCart, profile) : Promise.resolve(),
-    ]);
-    if (!restaurant) throw new NotFoundError(ERROR_CODES.RESTAURANT_NOT_FOUND, 'Restaurant not found.');
-    if (!restaurant.isOpen) throw new DomainError(ERROR_CODES.RESTAURANT_CLOSED, 'This restaurant is currently closed.');
+    if (activeCart) await this.assertCartAllowed(activeCart, profile);
 
     // Guardrails: dietary + allergen enforcement at the service layer.
     this.dietaryGuard.assertDishAllowed(dish, { dietaryPreference: profile.dietaryPreference as never }, dish.name);

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { api, money, type Cart, type Dish, type Restaurant } from "@/lib/api";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
@@ -27,7 +28,7 @@ export default function RestaurantDetail() {
   const [instructions, setInstructions] = useState("");
   const [adding, setAdding] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
-  const menuQuery = useQuery({ queryKey: ["menu", id, page, category], queryFn: ({ signal }) => api<MenuResponse>(`/api/restaurants/${encodeURIComponent(id)}/menu?page=${page}&limit=${PAGE_SIZE}${category ? `&category=${encodeURIComponent(category)}` : ""}`, { signal }), staleTime: 30_000 });
+  const menuQuery = useQuery({ queryKey: ["menu", id, page, category, debouncedQuery], queryFn: ({ signal }) => api<MenuResponse>(`/api/restaurants/${encodeURIComponent(id)}/menu?page=${page}&limit=${PAGE_SIZE}${category ? `&category=${encodeURIComponent(category)}` : ""}${debouncedQuery ? `&q=${encodeURIComponent(debouncedQuery)}` : ""}`, { signal }), staleTime: 30_000 });
   const categoriesQuery = useQuery({ queryKey: ["menu-categories", id], queryFn: ({ signal }) => api<string[]>(`/api/restaurants/${encodeURIComponent(id)}/menu/categories`, { signal }), staleTime: 60_000 });
   const restaurant = menuQuery.data?.restaurant ?? null;
   const dishes = Array.isArray(menuQuery.data?.dishes) ? menuQuery.data.dishes : [];
@@ -37,7 +38,7 @@ export default function RestaurantDetail() {
   const error = menuQuery.error instanceof Error ? menuQuery.error.message : "";
   useEffect(() => { if (selected) dialog.current?.showModal(); else if (dialog.current?.open) dialog.current.close(); }, [selected]);
 
-  const filtered = dishes.filter(dish => `${dish.name ?? ""} ${dish.category ?? ""}`.toLowerCase().includes(debouncedQuery.toLowerCase()));
+  const filtered = dishes;
   const openDish = (dish: Dish) => { setQuantity(1); setSpice(""); setInstructions(""); setSelected(dish); };
   const add = async (dish: Dish, count = 1) => {
     setAdding(true);
@@ -70,7 +71,7 @@ export default function RestaurantDetail() {
       <section>
         <div className="menu-heading">
           <div><div className="eyebrow">MADE WITH A LITTLE EXTRA CARE</div><h2 className="menu-category">The menu <span>({total})</span></h2></div>
-          <label className="menu-search-label"><span className="sr-only">Search dishes</span><input className="menu-search" placeholder="Find a dish on this page…" value={query} onChange={event => setQuery(event.target.value)}/></label>
+          <div className="menu-search-label"><Search size={16} aria-hidden="true"/><label className="sr-only" htmlFor="dish-search">Search all dishes</label><input id="dish-search" className="menu-search" placeholder="Search all dishes…" value={query} onChange={event => { setPage(1); setQuery(event.target.value); }}/>{query && <button type="button" aria-label="Clear dish search" onClick={() => { setPage(1); setQuery(""); }}><X size={15}/></button>}</div>
         </div>
         {menuCategories.length > 0 && <nav className="menu-categories" aria-label="Menu categories">
           <button className={!category ? "active" : ""} onClick={() => { setPage(1); setCategory(""); }}>All</button>

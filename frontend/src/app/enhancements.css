@@ -50,6 +50,12 @@
 .menu-categories{position:sticky;top:66px;z-index:8;display:flex;gap:7px;overflow-x:auto;padding:9px 0;background:var(--paper);scrollbar-width:thin}
 .menu-categories button{flex:0 0 auto;padding:8px 12px;border:1px solid var(--line);border-radius:18px;background:#fff;font-size:10px;cursor:pointer}
 .menu-categories button.active{background:var(--ink);border-color:var(--ink);color:white}
+.menu-search-label{display:flex;align-items:center;gap:8px;width:min(280px,100%);height:40px;padding:0 12px;border:1px solid var(--line);border-radius:20px;background:#fff;color:#8e8a81;transition:border-color .15s,box-shadow .15s}
+.menu-search-label:focus-within{border-color:var(--coral);box-shadow:0 0 0 3px #f36c4c20}
+.menu-search-label .menu-search{width:100%;min-width:0;height:100%;padding:0;border:0;background:transparent;color:var(--ink);font-size:11px;outline:0}
+.menu-search-label .menu-search:focus{border:0;outline:0}
+.menu-search-label button{display:grid;place-items:center;flex:0 0 auto;width:25px;height:25px;padding:0;border:0;border-radius:50%;background:#f5f2eb;color:#756f65;cursor:pointer}
+.menu-search-label button:hover{background:#eee9df;color:var(--ink)}
 .dish-dialog:focus{outline:none}
 .cart-sheet-backdrop{position:fixed;inset:0;z-index:80;background:#1e1a16a8;display:flex;align-items:flex-end;justify-content:center}
 .cart-sheet{position:relative;width:min(100%,560px);max-height:80dvh;overflow:auto;padding:27px 20px calc(20px + env(safe-area-inset-bottom));border-radius:17px 17px 0 0;background:var(--paper);color:var(--ink);box-shadow:0 -12px 45px #21190f38}
@@ -57,7 +63,7 @@
 .cart-sheet>.button{width:100%;margin-top:18px}
 .chat-cart{background:#fff;color:var(--ink);cursor:pointer}
 :root[data-theme="dark"] .chat-cart{background:#292822;color:var(--ink)}
-@media(max-width:620px){.menu-categories{top:55px}.dish-dialog{padding:19px}.dish-dialog-image{margin:-19px -19px 16px;height:145px}.dialog-actions{align-items:stretch;flex-direction:column}.dialog-actions>.button{width:100%}}
+@media(max-width:620px){.menu-categories{top:55px}.menu-heading{align-items:stretch;flex-direction:column;gap:8px}.menu-search-label{width:100%}.dish-dialog{padding:19px}.dish-dialog-image{margin:-19px -19px 16px;height:145px}.dialog-actions{align-items:stretch;flex-direction:column}.dialog-actions>.button{width:100%}}
 .filter-row{display:flex;flex-wrap:wrap;align-items:stretch;gap:8px;margin:12px 0 20px}
 .filter-row>.filter-chip{min-height:38px;display:inline-flex;align-items:center;justify-content:center;gap:7px;max-width:100%;padding:0 12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink);font-size:12px;line-height:1.2;white-space:nowrap}
 .filter-row>input.filter-chip{width:140px;text-align:left;justify-content:flex-start}
