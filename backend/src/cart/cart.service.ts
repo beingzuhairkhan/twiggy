@@ -97,7 +97,7 @@ export class CartService {
     if (!restaurant) throw new NotFoundError(ERROR_CODES.RESTAURANT_NOT_FOUND, 'Restaurant not found.');
     if (!restaurant.isOpen) throw new DomainError(ERROR_CODES.RESTAURANT_CLOSED, 'This restaurant is currently closed.');
     if (!dish.isAvailable) throw new DomainError(ERROR_CODES.DISH_NOT_AVAILABLE, 'This dish is currently unavailable.');
-    if (activeCart && activeCart.restaurantId && String(activeCart.restaurantId) !== String(dish.restaurantId)) {
+    if (activeCart?.items.length && activeCart.restaurantId && String(activeCart.restaurantId) !== String(dish.restaurantId)) {
       throw new DomainError(
         ERROR_CODES.MULTI_RESTAURANT_CART,
         'Your cart already contains items from another restaurant. Clear it before adding from a new restaurant.',
@@ -150,6 +150,7 @@ export class CartService {
     this.budgetGuard.assertWithinBudget(pricing.total, profile.defaultBudget);
     const updated = await this.cartRepository.updateWithVersion(String(cart._id), expectedVersion, (c) => {
       c.items = cart.items;
+      c.restaurantId = dish.restaurantId as Types.ObjectId;
       c.subtotal = pricing.subtotal;
       c.deliveryFee = pricing.deliveryFee;
       c.tax = pricing.tax;
@@ -218,6 +219,7 @@ export class CartService {
 
     const updated = await this.cartRepository.updateWithVersion(String(cart._id), expectedVersion, (c) => {
       c.items = cart.items;
+      if (cart.items.length === 0) c.restaurantId = undefined;
       const pricing = this.pricingService.recalculate(cart.items, deliveryFee);
       c.subtotal = pricing.subtotal;
       c.deliveryFee = pricing.deliveryFee;
