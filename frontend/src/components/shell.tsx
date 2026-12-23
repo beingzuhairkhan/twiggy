@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { api, session, type Cart, type User } from "@/lib/api";
+import { ApiError, api, session, type Cart, type User } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth.store";
 import { useCartStore } from "@/stores/cart.store";
 
@@ -23,9 +23,21 @@ export function Shell({ children }: { children: React.ReactNode }) {
       setReady(true);
       if (!session.access) { syncUser(null); clearCart(); setCount(0); if (/^\/(genie|restaurants|search|cart|checkout|orders|favorites|profile|settings|onboarding)(\/|$)/.test(path)) router.replace(`/login?next=${encodeURIComponent(path)}`); return; }
       try {
-        const [me, cart] = await Promise.all([api<User>("/api/auth/me"), api<Cart>("/api/cart")]);
-        syncUser(me); setCart(cart); setCount(cart?.items.reduce((n, item) => n + item.quantity, 0) ?? 0);
-      } catch { session.clear(); syncUser(null); clearCart(); setCount(0); if (/^\/(genie|restaurants|search|cart|checkout|orders|favorites|profile|settings|onboarding)(\/|$)/.test(path)) router.replace(`/login?next=${encodeURIComponent(path)}`); }
+        const me = await api<User>("/api/auth/me");
+        syncUser(me);
+        const cart = await api<Cart>("/api/cart");
+        setCart(cart); setCount(cart?.items.reduce((n, item) => n + item.quantity, 0) ?? 0);
+      } catch (error) {
+        clearCart();
+        setCount(0);
+        if (error instanceof ApiError && error.status === 401) {
+          session.clear();
+          syncUser(null);
+          if (/^\/(genie|restaurants|search|cart|checkout|orders|favorites|profile|settings|onboarding)(\/|$)/.test(path)) router.replace(`/login?next=${encodeURIComponent(path)}`);
+        } else {
+          console.error("Failed to refresh the authenticated shell.", error);
+        }
+      }
     };
     void sync();
     window.addEventListener("twiggy:auth", sync);
