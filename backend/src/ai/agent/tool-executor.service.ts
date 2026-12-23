@@ -18,7 +18,7 @@ export interface ToolExecutionResult {
   errorMessage?: string;
 }
 
-const MAX_TOOL_CALLS_PER_TURN = 8;
+export const MAX_TOOL_CALLS_PER_TURN = 8;
 const TOOL_TIMEOUT_MS = 10000;
 
 /**

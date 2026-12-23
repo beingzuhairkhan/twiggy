@@ -8,6 +8,7 @@ export interface ParsedIntent {
   quantity?: number;
   dishQuery?: string;
   wantsToTrack?: boolean;
+  wantsToAddToCart?: boolean;
   wantsToConfirm?: boolean;
   wantsToCancel?: boolean;
   ambiguity: string[];
@@ -68,6 +69,7 @@ export class IntentParserService {
 
     // Intents
     if (/\b(track|where is my|status of my)\b/.test(text)) intent.wantsToTrack = true;
+    if (/\b(?:add|put|include)\b[\s\S]{0,80}\b(?:cart|basket)\b/.test(text)) intent.wantsToAddToCart = true;
     if (/\b(yes|confirm|place (the )?order|go ahead|do it)\b/.test(text) && text.length < 120) intent.wantsToConfirm = true;
     if (/\b(cancel)\b/.test(text)) intent.wantsToCancel = true;
 

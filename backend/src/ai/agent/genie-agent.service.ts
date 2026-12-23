@@ -3,7 +3,7 @@ import { AiProviderFactory } from '../providers/ai-provider.factory';
 import { AiProviderError } from '../providers/ai-provider.interface';
 import { ConversationService } from './conversation.service';
 import { AgentStateService, AgentState } from './agent-state.service';
-import { ToolExecutorService, ToolTrace } from './tool-executor.service';
+import { MAX_TOOL_CALLS_PER_TURN, ToolExecutorService, ToolTrace, ToolExecutionResult } from './tool-executor.service';
 import { PromptBuilderService } from './prompt-builder.service';
 import { IntentParserService, ParsedIntent } from './intent-parser.service';
 import { UsersService } from '../../users/users.service';
@@ -23,6 +23,10 @@ interface PendingConfirmation {
   cartVersion: number;
   requiresHighValueConfirmation: boolean;
 }
+
+type AddToCartFollowUp =
+  | { call: { name: 'add_to_cart'; args: Record<string, unknown> } }
+  | { reply: string };
 
 /**
  * Genie conversational agent: orchestrates LLM + tools with a persisted state
@@ -127,26 +131,26 @@ export class GenieAgentService {
       const toolTraces: ToolTrace[] = [];
       let toolResults: GenieTurnResult['toolResults'] = [];
       let reply = llmResult.content;
+      let cartActionReply: string | undefined;
+      let autoAddedToCart = false;
+      let turnCalls: { name: string; args: Record<string, unknown> }[] = [];
+      let turnResults: ToolExecutionResult[] = [];
 
       if (llmResult.toolCalls.length > 0) {
-        const calls = llmResult.toolCalls.map((tc) => {
+        turnCalls = llmResult.toolCalls.map((tc) => {
           let args: Record<string, unknown> = {};
           try { args = JSON.parse(tc.arguments) as Record<string, unknown>; } catch { args = {}; }
           // Never allow model-supplied userId
           delete args.userId;
           return { name: tc.name, args };
         });
-        for (const call of calls) {
+        for (const call of turnCalls) {
           this.events.emitToUser(userId, 'agent.tool.started', { tool: call.name, conversationId: convo.conversationId });
         }
-        const executed = await this.toolExecutor.executeForTurn(userId, calls, {
+        const executed = await this.toolExecutor.executeForTurn(userId, turnCalls, {
           explicitUserConfirmation: false,
         }, params.onToolTrace);
-        toolResults = executed.results.map((result, index) => ({
-          tool: calls[index]?.name ?? 'unknown',
-          ok: result.ok,
-          ...(result.result ? { result: result.result } : {}),
-        }));
+        turnResults = executed.results;
         toolTraces.push(...executed.traces);
         for (const trace of executed.traces) {
           this.events.emitToUser(userId, 'agent.tool.completed', {
@@ -157,7 +161,7 @@ export class GenieAgentService {
         }
 
         // If preview_order succeeded, store pending confirmation
-        const previewIdx = calls.findIndex((c) => c.name === 'preview_order');
+        const previewIdx = turnCalls.findIndex((c) => c.name === 'preview_order');
         if (previewIdx >= 0 && executed.results[previewIdx]?.ok) {
           const preview = executed.results[previewIdx].result as {
             confirmationId: string;
@@ -172,9 +176,49 @@ export class GenieAgentService {
           await this.conversationService.setState(convo.conversationId, userId, 'AWAITING_CONFIRMATION');
         }
 
+        if (intent.wantsToAddToCart && !turnCalls.some((call) => call.name === 'add_to_cart')) {
+          const followUp = this.prepareAddToCartFollowUp(message, turnCalls, turnResults);
+          if (followUp && 'reply' in followUp) {
+            cartActionReply = followUp.reply;
+          } else if (followUp && toolTraces.length >= MAX_TOOL_CALLS_PER_TURN) {
+            cartActionReply = 'I could not add that item because this request reached the tool-call limit. Please try again.';
+          } else if (followUp && 'call' in followUp) {
+            this.events.emitToUser(userId, 'agent.tool.started', {
+              tool: followUp.call.name,
+              conversationId: convo.conversationId,
+            });
+            const traceOffset = toolTraces.length;
+            const addition = await this.toolExecutor.executeForTurn(
+              userId,
+              [followUp.call],
+              { explicitUserConfirmation: false },
+              params.onToolTrace
+                ? (trace, status, index) => params.onToolTrace?.(trace, status, traceOffset + index)
+                : undefined,
+            );
+            turnCalls = [...turnCalls, followUp.call];
+            turnResults = [...turnResults, ...addition.results];
+            toolTraces.push(...addition.traces);
+            autoAddedToCart = addition.results[0]?.ok === true;
+            for (const trace of addition.traces) {
+              this.events.emitToUser(userId, 'agent.tool.completed', {
+                tool: trace.tool,
+                success: trace.success === true,
+                latencyMs: trace.latencyMs,
+              });
+            }
+          }
+        }
+
+        toolResults = turnResults.map((result, index) => ({
+          tool: turnCalls[index]?.name ?? 'unknown',
+          ok: result.ok,
+          ...(result.result ? { result: result.result } : {}),
+        })).filter((result) => !(autoAddedToCart && result.tool === 'get_menu'));
+
         // Use concise summaries when the model did not provide a reply.
-        const restaurantLinks = executed.results.flatMap((result, index) =>
-          result.ok && calls[index]?.name === 'search_restaurants'
+        const restaurantLinks = turnResults.flatMap((result, index) =>
+          result.ok && turnCalls[index]?.name === 'search_restaurants'
             ? this.restaurantLinks(result.result ?? {})
             : [],
         );
@@ -185,13 +229,26 @@ export class GenieAgentService {
             reply += `\n\nView restaurants: ${missingLinks.join(' · ')}`;
           }
         } else {
-          reply = executed.results.map((result, index) => {
+          reply = turnResults.map((result, index) => {
             if (!result.ok) {
-              return `I couldn't ${calls[index].name.replaceAll('_', ' ')}: ${result.errorMessage ?? 'Please try again.'}`;
+              return `I couldn't ${turnCalls[index].name.replaceAll('_', ' ')}: ${result.errorMessage ?? 'Please try again.'}`;
             }
-            return this.summarizeToolResult(calls[index].name, result.result ?? {});
+            return this.summarizeToolResult(turnCalls[index].name, result.result ?? {}, turnCalls[index].args);
           }).join('\n');
         }
+      }
+
+      if (intent.wantsToAddToCart) {
+        const addToCartIndex = turnCalls.findIndex((call) => call.name === 'add_to_cart');
+        if (addToCartIndex >= 0) {
+          const result = turnResults[addToCartIndex];
+          cartActionReply = result?.ok
+            ? this.summarizeToolResult('add_to_cart', result.result ?? {}, turnCalls[addToCartIndex].args)
+            : `I couldn't add that item to your cart: ${result?.errorMessage ?? 'Please try again.'}`;
+        } else if (!cartActionReply) {
+          cartActionReply = "I couldn't identify a menu item to add, so your cart hasn't changed. Please include the restaurant and dish name.";
+        }
+        reply = cartActionReply;
       }
 
       await this.conversationService.appendMessage(convo.conversationId, userId, {
@@ -239,6 +296,7 @@ export class GenieAgentService {
   private async decideState(intent: ParsedIntent, hasPending: boolean): Promise<AgentState> {
     if (intent.wantsToTrack) return 'TRACKING_ORDER';
     if (hasPending) return 'AWAITING_CONFIRMATION';
+    if (intent.wantsToAddToCart) return 'CART_MODIFICATION';
     if (intent.cuisines.length > 0 || intent.maxBudgetRupees !== undefined) return 'SEARCHING';
     if (intent.ambiguity.length > 0) return 'NEEDS_CLARIFICATION';
     return 'UNDERSTANDING_REQUEST';
@@ -260,7 +318,97 @@ export class GenieAgentService {
     return `Your order ${result.orderNumber} has been placed. Total ₹${result.total}. Estimated delivery: ${result.estimatedDeliveryTime ?? 'being calculated'}. You can track it anytime.`;
   }
 
-  private summarizeToolResult(tool: string, result: Record<string, unknown>): string {
+  private prepareAddToCartFollowUp(
+    message: string,
+    calls: { name: string; args: Record<string, unknown> }[],
+    results: ToolExecutionResult[],
+  ): AddToCartFollowUp | undefined {
+    const menuIndex = calls.findIndex((call) => call.name === 'get_menu');
+    if (menuIndex < 0) return undefined;
+    const menuResult = results[menuIndex];
+    if (!menuResult?.ok) {
+      return { reply: "I couldn't check the menu, so I haven't changed your cart. Please try again." };
+    }
+
+    const menu = menuResult.result ?? {};
+    const menuCall = calls[menuIndex];
+    const query = typeof menuCall.args.q === 'string' && menuCall.args.q.trim()
+      ? menuCall.args.q.trim()
+      : this.dishQueryFromMessage(message);
+    if (!query) {
+      return { reply: 'Which dish would you like me to add? Your cart has not been changed.' };
+    }
+
+    const dishes = Array.isArray(menu.dishes)
+      ? menu.dishes.filter((dish): dish is Record<string, unknown> =>
+        typeof dish === 'object' && dish !== null && !Array.isArray(dish))
+      : [];
+    const available = dishes.filter((dish) => dish.isAvailable !== false);
+    const exact = available.filter((dish) =>
+      this.normalizeDishName(dish.name) === this.normalizeDishName(query));
+    const quantity = this.requestedQuantity(message);
+    if (quantity === null) {
+      return { reply: 'Please choose a quantity from 1 to 10. I have not changed your cart.' };
+    }
+
+    if (exact.length === 1) {
+      const dishId = exact[0].id;
+      if (typeof dishId !== 'string' || !dishId.trim()) {
+        return { reply: 'I found the dish, but could not identify it safely. Your cart has not been changed.' };
+      }
+      return { call: { name: 'add_to_cart', args: { dishId, quantity } } };
+    }
+
+    const choices = exact.length > 1 ? exact : available;
+    const restaurant = typeof menu.restaurant === 'object' && menu.restaurant !== null
+      ? menu.restaurant as Record<string, unknown>
+      : {};
+    const restaurantName = this.displayToolText(restaurant.name);
+    if (choices.length === 0) {
+      return {
+        reply: `I couldn't find an available match for "${query}"${restaurantName ? ` at ${restaurantName}` : ''}. Your cart has not been changed.`,
+      };
+    }
+
+    const options = choices.slice(0, 5).map((dish, index) => {
+      const name = this.displayToolText(dish.name) || 'Menu item';
+      const price = typeof dish.price === 'number' ? ` — ₹${dish.price.toFixed(2)}` : '';
+      return `${index + 1}. ${name}${price}`;
+    });
+    const suffix = choices.length > options.length ? `, and ${choices.length - options.length} more` : '';
+    const reason = exact.length > 1 ? 'I found multiple exact matches' : `I couldn't find an exact match for "${query}"`;
+    return {
+      reply: `${reason}${restaurantName ? ` at ${restaurantName}` : ''}: ${options.join('; ')}${suffix}. Which one should I add? Your cart has not been changed.`,
+    };
+  }
+
+  private dishQueryFromMessage(message: string): string | undefined {
+    const match = message.match(
+      /\b(?:add|put|include)\s+(?:(?:zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|\d+)\s+)?(.+?)\s+(?:to|into|in)\s+(?:my\s+)?(?:cart|basket)\b/i,
+    );
+    return match?.[1].trim().replace(/^(?:a|an|the)\s+/i, '');
+  }
+
+  private requestedQuantity(message: string): number | null {
+    const match = message.match(/\b(?:add|put|include)\s+(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|dozen|\d+)\b/i);
+    if (!match) return 1;
+    const words: Record<string, number> = {
+      zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5,
+      six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12, dozen: 12,
+    };
+    const quantity = words[match[1].toLowerCase()] ?? Number(match[1]);
+    return Number.isInteger(quantity) && quantity >= 1 && quantity <= 10 ? quantity : null;
+  }
+
+  private normalizeDishName(value: unknown): string {
+    return this.displayToolText(value).replace(/\s+/g, ' ').toLowerCase();
+  }
+
+  private summarizeToolResult(
+    tool: string,
+    result: Record<string, unknown>,
+    args: Record<string, unknown> = {},
+  ): string {
     if (tool === 'search_restaurants') {
       const restaurants = Array.isArray(result.restaurants)
         ? result.restaurants.filter((item): item is Record<string, unknown> =>
@@ -303,6 +451,19 @@ export class GenieAgentService {
         return sum + (typeof quantity === 'number' ? quantity : 0);
       }, 0);
       if (result.empty === true || count === 0) return 'Your cart is empty.';
+      if (tool === 'add_to_cart') {
+        const dishId = args.dishId;
+        const addedItem = items.find((item) =>
+          typeof item === 'object' && item !== null && !Array.isArray(item)
+          && (item as Record<string, unknown>).dishId === dishId);
+        const addedRecord = typeof addedItem === 'object' && addedItem !== null && !Array.isArray(addedItem)
+          ? addedItem as Record<string, unknown>
+          : undefined;
+        const name = this.displayToolText(addedRecord?.name);
+        const quantity = typeof args.quantity === 'number' ? args.quantity : 1;
+        const added = name ? `Added ${quantity} × ${name} to your cart.` : 'Added the dish to your cart.';
+        return `${added} Your cart has ${count} item${count === 1 ? '' : 's'}${typeof result.total === 'number' ? `, totaling ₹${result.total.toFixed(2)}` : ''}.`;
+      }
       return `Your cart is updated with ${count} item${count === 1 ? '' : 's'}${typeof result.total === 'number' ? `, totaling ₹${result.total.toFixed(2)}` : ''}.`;
     }
 
