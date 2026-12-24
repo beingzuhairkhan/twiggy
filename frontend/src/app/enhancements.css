@@ -137,18 +137,20 @@ html body{font-size:15px}
 .discover-page .hero-prompt .voice-small{border:1px solid #e8e4dc;border-radius:50%;background:#faf9f6;color:#625c53}
 .discover-page .prompt-suggestions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
 .discover-page .prompt-suggestions button{height:auto;min-height:30px;padding:6px 9px;white-space:normal;text-align:center;line-height:1.25}
-.discover-page .category-grid{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:12px;margin-bottom:41px}
-.discover-page .category-card{height:auto;min-height:110px;padding:8px 4px;gap:8px;border:0;background:transparent}
-.category-image{width:68px;height:68px;display:grid;place-items:center;border-radius:50%;font-size:33px;box-shadow:0 3px 12px #35241510;transition:transform .18s}
-.category-card:hover .category-image{transform:translateY(-2px) scale(1.04)}
+.discover-page .category-grid{grid-template-columns:repeat(8,minmax(0,1fr));gap:12px;margin-bottom:24px}
+.discover-page .category-card{height:auto;min-height:118px;padding:8px 4px;gap:8px;border:0;background:transparent;text-align:center}
+.category-image{width:72px;height:72px;display:grid;place-items:center;border-radius:50%;font-size:34px;box-shadow:0 3px 12px #35241510;transition:transform .18s,box-shadow .18s}
+.category-card:hover .category-image{transform:translateY(-3px);box-shadow:0 8px 18px #35241522}
+.category-card:hover .category-label strong,.category-card.selected .category-label strong{color:var(--coral-dark)}
+.category-card.selected .category-image{box-shadow:0 0 0 2px var(--paper),0 0 0 4px var(--coral),0 7px 18px #35241522}
 .category-tone-0{background:#f7e8d5}
 .category-tone-1{background:#e8efdF}
 .category-tone-2{background:#f5e5e3}
 .category-tone-3{background:#e7edf1}
 .category-tone-4{background:#f3edd8}
 .category-tone-5{background:#efe5ef}
-.category-label{display:flex;align-items:center;justify-content:center;gap:3px;max-width:100%;color:var(--ink)}
-.category-label strong{font-size:11px;line-height:1.2;text-align:center}
+.category-label{display:flex;align-items:center;justify-content:center;gap:5px;width:100%;max-width:100%;color:var(--ink)}
+.category-label strong{font-size:11px;line-height:1.25;text-align:center;transition:color .18s}
 .category-label svg{flex:0 0 auto;color:#8b7765}
 .category-section .section-heading>.text-link{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;line-height:1}
 .location .pin{display:block;flex:0 0 auto;width:19px;height:19px}
@@ -178,13 +180,13 @@ html body{font-size:15px}
 .icon-spin{animation:icon-spin .8s linear infinite}
 @keyframes icon-spin{to{transform:rotate(360deg)}}
 @media(max-width:900px){
-  .discover-page .category-grid{grid-template-columns:repeat(auto-fill,minmax(88px,1fr))}
+  .discover-page .category-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px 10px}
 }
 @media(max-width:620px){
   .discover-page .hero-art{flex:0 0 175px;min-height:175px}
   .hero-lottie{inset:0 18px 4px}
-  .discover-page .category-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
-  .category-image{width:58px;height:58px;font-size:29px}
+  .discover-page .category-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 7px;margin-bottom:18px}
+  .category-image{width:62px;height:62px;font-size:30px}
   .category-label strong{font-size:10px}
   .category-label svg{width:11px;height:11px}
   .top-actions{gap:9px}
@@ -290,7 +292,7 @@ html[data-scroll-mode="page"],body[data-scroll-mode="page"]{height:auto;overflow
 .group-menu-grid small{color:var(--muted)}
 .group-menu-grid .button{width:auto;height:34px;padding:0 12px}
 @media(max-width:620px){.group-menu-grid{grid-template-columns:1fr}}
-.suggestion-section{margin-top:38px}
+.suggestion-section{margin-top:20px}
 .suggestion-weather{margin:-5px 0 16px;color:var(--muted);font-size:12px}
 .suggestion-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .suggestion-card{display:flex;flex-direction:column;justify-content:space-between;gap:14px;min-height:190px;padding:16px;border:1px solid var(--line);border-radius:12px;background:#fff}
