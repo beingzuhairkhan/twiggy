@@ -208,6 +208,8 @@ html:has(.genie-layout),body:has(.genie-layout){height:100%;overflow:hidden}
 .app-frame:has(.genie-layout) .genie-layout{height:100%;min-height:0;overflow:hidden}
 .app-frame:has(.genie-layout) .chat-main{height:100%;min-height:0}
 .app-frame:has(.genie-layout) .chat-scroll{min-height:0;overflow-y:auto;overscroll-behavior:contain}
+html[data-scroll-mode="genie"],body[data-scroll-mode="genie"]{height:100%;overflow:hidden}
+html[data-scroll-mode="page"],body[data-scroll-mode="page"]{height:auto;overflow-y:auto}
 @media(max-width:620px){
   .app-frame:has(.genie-layout) .page-content{flex:0 0 calc(100dvh - 123px);height:calc(100dvh - 123px)}
 }

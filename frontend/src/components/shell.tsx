@@ -34,6 +34,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
   const [deliveryCity, setDeliveryCity] = useState("");
   useEffect(() => {
+    const mode = path === "/genie" || path.startsWith("/genie/") ? "genie" : "page";
+    document.documentElement.dataset.scrollMode = mode;
+    document.body.dataset.scrollMode = mode;
+  }, [path]);
+  useEffect(() => {
     const sync = async () => {
       setReady(true);
       const owner = session.owner;
@@ -68,7 +73,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     void sync();
     window.addEventListener("twiggy:auth", sync);
     return () => { window.removeEventListener("twiggy:auth", sync); };
-  }, [router, syncUser, setCart, clearCart, client]);
+  }, [path, router, syncUser, setCart, clearCart, client]);
   useEffect(() => {
     if (ready && !session.access && requiresAuth(path)) router.replace(`/login?next=${encodeURIComponent(path)}`);
   }, [path, ready, router]);
