@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 500">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e6c99f"/>
+      <stop offset="1" stop-color="#a96f46"/>
+    </linearGradient>
+  </defs>
+  <rect width="900" height="500" fill="url(#bg)"/>
+  <circle cx="450" cy="245" r="148" fill="#fff8e9" opacity=".96"/>
+  <circle cx="450" cy="245" r="112" fill="#f1d4a6"/>
+  <path d="M360 237c30-42 62-63 96-63 37 0 70 22 103 65-33 44-68 65-104 65-34 0-66-22-95-67Z" fill="#d8523d"/>
+  <circle cx="452" cy="237" r="41" fill="#f8c469"/>
+  <path d="M385 198c28-25 63-31 104-18M385 278c30 25 65 32 105 19" fill="none" stroke="#fff6de" stroke-width="11" stroke-linecap="round" opacity=".8"/>
+  <text x="450" y="435" text-anchor="middle" fill="#fff8e9" font-family="Georgia,serif" font-size="28" letter-spacing="5">TWIGGY GENIE</text>
+</svg>

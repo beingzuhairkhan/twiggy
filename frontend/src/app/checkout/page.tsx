@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, money, type Cart, type User } from "@/lib/api";
 import { callTool } from "@/lib/mcp";
-import { PageTitle } from "@/components/shell";
+import { PageTitle, Spinner } from "@/components/shell";
 import { writeCart } from "@/lib/cart-cache";
 
 type Preview = {
@@ -20,6 +20,7 @@ type Preview = {
 export default function Checkout() {
   const queryClient = useQueryClient();
   const [cart, setCart] = useState<Cart>();
+  const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState(false);
@@ -30,8 +31,10 @@ export default function Checkout() {
   const [order, setOrder] = useState<{ orderId: string; orderNumber: string } | null>(null);
   const [now, setNow] = useState(0);
   const load = useCallback(async () => {
+    setLoading(true);
     try { const [nextCart, nextUser] = await Promise.all([api<Cart>("/api/cart"), api<User>("/api/users/profile")]); setCart(nextCart); writeCart(queryClient, nextCart); setUser(nextUser); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Could not load checkout."); }
+    finally { setLoading(false); }
   }, [queryClient]);
   useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
@@ -67,6 +70,7 @@ export default function Checkout() {
   };
 
   if (order) return <div className="inner-page"><div className="success-card"><div className="success-mark">✓</div><div className="eyebrow">IT’S OFFICIALLY ON ITS WAY</div><h1>That was a <em>good call.</em></h1><p>Your order <strong>{order.orderNumber}</strong> is in. The restaurant has everything it needs to get cooking.</p><Link href={`/orders/${order.orderId}`} className="button button-coral">Track your order ↗</Link></div></div>;
+  if (loading) return <div className="loading-page"><Spinner/> Loading your checkout</div>;
   return <div className="inner-page"><PageTitle eyebrow="THE LAST LITTLE CHECK" title="Review your order." subtitle="Nothing gets placed until you say so."/>{error && <div className="page-error" role="alert">{error}</div>}{!cart?.items.length ? <div className="empty-state"><h2>Your cart is empty.</h2><Link href="/restaurants" className="button button-coral">Find something good ↗</Link></div> : <div className="checkout-layout"><section className="checkout-main">
     <div className="checkout-step"><span className="step-number">01</span><div className="step-content"><div className="step-head"><h2>Delivery details</h2><Link href="/profile" className="text-link">Edit ↗</Link></div><div className="address-card"><span>⌖</span><div><strong>{user?.name ?? "Your address"}</strong><p>{user?.address || "Add a delivery address in your profile before placing your order."}{user?.city ? `, ${user.city}` : ""}</p></div></div>{!user?.address && <Link href="/profile" className="text-link">Add delivery address ↗</Link>}</div></div>
     <div className="checkout-step"><span className="step-number">02</span><div className="step-content"><div className="step-head"><h2>Order summary</h2><Link href="/cart" className="text-link">Edit cart ↗</Link></div>{cart.items.map(item => <div className="checkout-item" key={item.dishId}><span>{item.quantity}× {item.name}</span><b>{money(item.itemTotal)}</b></div>)}<div className="checkout-total"><span>Total</span><strong>{money(cart.total)}</strong></div></div></div>

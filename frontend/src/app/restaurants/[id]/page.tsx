@@ -109,7 +109,7 @@ export default function RestaurantDetail() {
   if (!restaurant) return <div className="inner-page restaurant-detail-page"><PageTitle eyebrow="RESTAURANT" title="This menu is unavailable."/>{error && <div className="page-error">{error}</div>}<Link href="/restaurants" className="text-link">← Browse restaurants</Link></div>;
   return <div className="inner-page restaurant-detail-page">
     <div className="detail-hero">
-      <Image src={restaurantCoverFor(restaurant)} alt="" fill sizes="100vw" unoptimized className="detail-hero-image"/>
+      <Image src={restaurantCoverFor(restaurant)} alt="" fill sizes="100vw" unoptimized className="detail-hero-image" onError={event => { event.currentTarget.src = "/restaurant-fallback.svg"; }}/>
       <FavoriteButton kind="restaurant" id={id}/>
       <div>
         <div className="eyebrow">{(restaurant.cuisine ?? "Restaurant").toUpperCase()} · {(restaurant.city ?? "").toUpperCase()}</div>

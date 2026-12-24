@@ -20,15 +20,37 @@ export function deduplicateDiscoverFeeds(feeds: DiscoverFeeds, city?: string): D
   const seen = new Set<string>();
   const result = { popular: [], fastest: [], budget: [], vegetarian: [] } as DiscoverSections;
   for (const section of ["popular", "fastest", "budget", "vegetarian"] as const) {
-    const unique = prioritizeRestaurantsByCity(feeds[section], city).filter(restaurant => {
+    const prioritized = prioritizeRestaurantsByCity(feeds[section], city);
+    const unique = prioritized.filter(restaurant => {
       const id = restaurant.id || restaurant._id;
       if (!id || seen.has(id)) return false;
       seen.add(id);
       return true;
     });
-    result[section] = unique;
+    result[section] = unique.length
+      ? unique
+      : prioritized.filter((restaurant, index, items) => {
+        const id = restaurant.id || restaurant._id;
+        return Boolean(id) && items.findIndex(item => (item.id || item._id) === id) === index;
+      });
   }
   return result;
+}
+
+export async function hasVegetarianDish(
+  restaurant: Restaurant,
+  loadMenu: (restaurantId: string, page: number) => Promise<{ dishes: Dish[]; total: number }>,
+): Promise<boolean> {
+  const id = restaurant.id || restaurant._id;
+  if (!id) return false;
+  const first = await loadMenu(id, 1);
+  const pageCount = Math.ceil(first.total / 50);
+  const remaining = await Promise.all(
+    Array.from({ length: pageCount - 1 }, (_, index) => loadMenu(id, index + 2)),
+  );
+  return [first, ...remaining].flatMap(page => page.dishes).some(dish =>
+    dish.isVeg && !dish.containsEgg && !dish.containsMeat && !dish.containsFish,
+  );
 }
 
 export async function hasPureVegetarianMenu(

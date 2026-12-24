@@ -8,7 +8,7 @@ import { useMemo, useState } from "react";
 import { api, type Dish, type Restaurant } from "@/lib/api";
 import { RestaurantCard } from "@/components/restaurant-card";
 import { Spinner } from "@/components/shell";
-import { deduplicateDiscoverFeeds, hasPureVegetarianMenu, type DiscoverFeeds } from "@/services/restaurant.service";
+import { deduplicateDiscoverFeeds, hasVegetarianDish, type DiscoverFeeds } from "@/services/restaurant.service";
 import { useAuthStore } from "@/stores/auth.store";
 import foodDeliveryAnimation from "./food-delivery-animation.json";
 
@@ -37,7 +37,7 @@ export default function Home() {
     staleTime: 300_000,
     queryFn: async () => {
       const verified = await Promise.all(vegCandidates.map(async restaurant => {
-        return await hasPureVegetarianMenu(restaurant, async (restaurantId, page) =>
+        return await hasVegetarianDish(restaurant, async (restaurantId, page) =>
           api<MenuResponse>(`/api/restaurants/${encodeURIComponent(restaurantId)}/menu?page=${page}&limit=50`),
         ) ? restaurant : null;
       }));
