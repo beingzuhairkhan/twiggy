@@ -57,8 +57,9 @@ export default function Tracking() {
             buffer = frames.pop() || "";
             for (const frame of frames) {
               const event = frame.match(/^event:\s*(.+)$/m)?.[1];
-              if (event?.startsWith("order.")) {
-                if (localStorage.getItem("twiggy_order_notifications") === "on" && "Notification" in window && Notification.permission === "granted") { new Notification("Twiggy order update", { body: event.slice("order.".length).replaceAll("_", " "), tag: `twiggy-order-${id}` }); }
+              if (event === "order_status" || event?.startsWith("order.")) {
+                const status = event === "order_status" ? (JSON.parse(frame.match(/^data:\s*(.+)$/m)?.[1] || "{}") as { status?: string }).status : event.slice("order.".length).toUpperCase();
+                if (status && localStorage.getItem("twiggy_order_notifications") === "on" && "Notification" in window && Notification.permission === "granted") { new Notification("Twiggy order update", { body: status.replaceAll("_", " "), tag: `twiggy-order-${id}` }); }
                 const raw = frame.match(/^data:\s*(.+)$/m)?.[1];
                 try { const payload = raw ? JSON.parse(raw) as { orderId?: string } : null; if (!payload?.orderId || payload.orderId === id) void refresh(true); }
                 catch { void refresh(true); }

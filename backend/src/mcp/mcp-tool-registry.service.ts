@@ -26,6 +26,10 @@ const TOOL_OUTPUT_SCHEMA = z.object({}).passthrough();
 export class McpToolRegistryService {
   private readonly logger = new Logger(McpToolRegistryService.name);
 
+  async getUsualOrder(_args: Record<string, unknown>, userId: string): Promise<Record<string, unknown>> {
+    return await this.ordersService.getUsualOrder(userId) ?? { usual: null };
+  }
+
   constructor(
     private readonly restaurantsService: RestaurantsService,
     private readonly restaurantsRepository: RestaurantsRepository,
@@ -93,6 +97,13 @@ export class McpToolRegistryService {
     ) => void;
 
     // Tool 1: search_restaurants
+    register('get_usual_order', {
+      title: 'Get usual order',
+      description: 'Suggest the eligible restaurant and dish most often ordered by the authenticated user.',
+      inputSchema: {},
+      outputSchema: TOOL_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
+    }, run('get_usual_order', async () => (await this.ordersService.getUsualOrder(userId)) ?? { usual: null }));
+
     register(
       'search_restaurants',
       {

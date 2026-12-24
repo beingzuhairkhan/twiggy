@@ -3,6 +3,7 @@ import { UnauthorizedError } from '../../common/exceptions/app-exception';
 import { ERROR_CODES } from '../../common/constants/error-codes';
 
 export type ToolName =
+  | 'get_usual_order'
   | 'search_restaurants'
   | 'get_menu'
   | 'add_to_cart'
@@ -13,6 +14,7 @@ export type ToolName =
   | 'cancel_order';
 
 const AGENT_ALLOWED_TOOLS: ToolName[] = [
+  'get_usual_order',
   'search_restaurants',
   'get_menu',
   'add_to_cart',

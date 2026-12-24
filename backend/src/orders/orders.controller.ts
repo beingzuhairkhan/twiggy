@@ -45,6 +45,11 @@ export class OrdersController {
     return this.ordersService.listOrders(req.user.userId, query.page ?? 1, query.limit ?? 20);
   }
 
+  @Get('usual')
+  async usual(@Req() req: AuthedRequest) {
+    return this.ordersService.getUsualOrder(req.user.userId);
+  }
+
   @Get(':id')
   @ApiParam({ name: 'id', type: String })
   async get(@Req() req: AuthedRequest, @Param('id') id: string) {

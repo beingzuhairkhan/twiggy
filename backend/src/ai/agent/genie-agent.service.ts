@@ -173,6 +173,19 @@ export class GenieAgentService {
       return result;
     }
 
+    if (/\b(?:usual|last time|same as before|wahi wala|pichli baar|mera usual)\b/i.test(message)) {
+      const { results, traces } = await this.toolExecutor.executeForTurn(userId, [{ name: 'get_usual_order', args: {} }], { explicitUserConfirmation: false, allowCartMutation: false }, params.onToolTrace);
+      const usual = results[0]?.ok ? results[0].result as { restaurant?: { id: string; name: string }; items?: { dishId: string; name: string; quantity: number; price: number }[]; count?: number } : undefined;
+      const item = usual?.items?.[0];
+      let reply = 'I could not find an available usual order that fits your current dietary preferences.';
+      if (usual?.restaurant && item) {
+        await this.conversationService.mergeAgentContext(convo.conversationId, userId, { pendingAction: { type: 'add_to_cart', restaurantId: usual.restaurant.id, restaurantName: usual.restaurant.name, dishId: item.dishId, dishName: item.name, quantity: 1, pricePaise: Math.round(item.price * 100), totalPaise: Math.round(item.price * 100), expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString() } });
+        reply = `Tumhara usual hai ${usual.restaurant.name} se ${item.name}, wahi add karu?`;
+      }
+      await this.conversationService.appendMessage(convo.conversationId, userId, { role: 'assistant', content: reply, timestamp: new Date() });
+      return { conversationId: convo.conversationId, reply, state: 'NEEDS_CLARIFICATION', toolTraces: traces, toolResults: results.map((result) => ({ tool: 'get_usual_order', ok: result.ok, ...(result.result ? { result: result.result } : {}) })) };
+    }
+
     // Explicit confirmation flow: user must say "confirm" when a preview is pending.
     if (pending && intent.wantsToConfirm) {
       this.events.emitToUser(userId, 'agent.tool.started', { tool: 'place_order', conversationId: convo.conversationId });
@@ -627,8 +640,8 @@ export class GenieAgentService {
       }
       const requestId = getRequestId();
       const msg = err instanceof AiProviderError
-        ? `Genie busy hai, 1 minute mein try karo.${requestId ? ` (request ${requestId.slice(0, 8)})` : ''}`
-        : 'Sorry, something went wrong processing your request.';
+        ? 'Genie could not reach its AI service just now. You can still ask for a specific dish or restaurant, and I’ll help with that.'
+        : 'Sorry, something went wrong processing your request. Your cart has not been changed.';
       GenieLogger.log('error', 'llm_call', {
         sessionId: convo.conversationId,
         status: 'failed',

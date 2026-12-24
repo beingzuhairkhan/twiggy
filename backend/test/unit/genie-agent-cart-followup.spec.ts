@@ -216,10 +216,10 @@ describe('Genie multi-turn server state', () => {
     expect(result.reply).toContain('no pending');
   });
 
-  it('returns a polite requestId message when both providers fail', async () => {
+  it('returns a useful fallback when both providers fail', async () => {
     const { agent } = createAgent([], {}, {}, new AiProviderError('permanent', 'none', 'Both providers failed'));
     const result = await agent.handleMessage({ userId: 'user-1', message: 'hello' });
-    expect(result.reply).toContain('Genie busy hai');
+    expect(result.reply).toContain('could not reach its AI service');
   });
 
   it('make it two updates the same saved cart dish', async () => {

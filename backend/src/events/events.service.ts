@@ -9,6 +9,7 @@ export type EventType =
   | 'order.out_for_delivery'
   | 'order.delivered'
   | 'order.cancelled'
+  | 'order_status'
   | 'cart.updated'
   | 'agent.tool.started'
   | 'agent.tool.completed'

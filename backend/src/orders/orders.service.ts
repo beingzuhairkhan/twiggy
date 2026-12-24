@@ -185,7 +185,8 @@ export class OrdersService {
       );
       idempotencyCompleted = true;
       await this.orderQueue.scheduleTransition(String(order._id), OrderStatus.PLACED);
-      await this.events.emitToUser(userId, 'order.created', {
+      await this.events.emitToUser(userId, 'order_status', {
+        type: 'order_status',
         orderId: String(order._id),
         orderNumber: order.orderNumber,
         status: order.status,
@@ -237,6 +238,33 @@ export class OrdersService {
     return { items, total, page, limit };
   }
 
+  async getUsualOrder(userId: string): Promise<Record<string, unknown> | null> {
+    const history = await this.orderModel.find({ userId: new Types.ObjectId(userId), status: { $ne: OrderStatus.CANCELLED } }).sort({ createdAt: -1 }).limit(500);
+    const groups = new Map<string, { restaurantId: string; dishId: string; count: number; lastOrderedAt: Date; item: OrderItem }>();
+    for (const order of history) for (const item of order.items) {
+      const restaurantId = String(order.restaurantId); const dishId = String(item.dishId); const key = `${restaurantId}:${dishId}`;
+      const createdAt = order.createdAt ?? new Date(0);
+      const group = groups.get(key) ?? { restaurantId, dishId, count: 0, lastOrderedAt: createdAt, item };
+      group.count += item.quantity;
+      if (createdAt > group.lastOrderedAt) { group.lastOrderedAt = createdAt; group.item = item; }
+      groups.set(key, group);
+    }
+    const ranked = [...groups.values()].sort((a, b) => b.count - a.count || b.lastOrderedAt.getTime() - a.lastOrderedAt.getTime());
+    const profile = await this.getProfile(userId);
+    for (const group of ranked) {
+      const [restaurant, dishes] = await Promise.all([
+        this.restaurantsRepository.findById(group.restaurantId),
+        this.restaurantsRepository.findDishesByIds([group.dishId]),
+      ]);
+      const dish = dishes[0];
+      if (!restaurant?.isOpen || !dish?.isAvailable) continue;
+      if (profile.dietaryPreference && this.dietaryGuard.filterAllowed([dish], { dietaryPreference: profile.dietaryPreference as never }).length === 0) continue;
+      if ((profile.allergens?.length ?? 0) > 0 && this.allergenGuard.filterSafe([dish], profile.allergens ?? []).length === 0) continue;
+      return { restaurant: { id: group.restaurantId, name: restaurant.name, city: restaurant.city }, items: [{ dishId: group.dishId, name: dish.name, quantity: group.count, price: dish.price / 100 }], count: group.count, lastOrderedAt: group.lastOrderedAt };
+    }
+    return null;
+  }
+
   async getOrder(userId: string, orderId: string): Promise<OrderDocument> {
     if (!Types.ObjectId.isValid(orderId)) {
       throw new NotFoundError(ERROR_CODES.ORDER_NOT_FOUND, 'Order not found.');
@@ -267,7 +295,8 @@ export class OrdersService {
     if (!updated) {
       throw new ConflictError(ERROR_CODES.ORDER_NOT_CANCELLABLE, 'Order can no longer be cancelled.');
     }
-    await this.events.emitToUser(userId, 'order.cancelled', {
+    await this.events.emitToUser(userId, 'order_status', {
+      type: 'order_status',
       orderId: String(updated._id),
       orderNumber: updated.orderNumber,
       status: updated.status,

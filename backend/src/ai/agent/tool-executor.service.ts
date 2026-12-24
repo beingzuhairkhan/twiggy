@@ -24,6 +24,7 @@ export const MAX_TOOL_CALLS_PER_TURN = 8;
 const TOOL_TIMEOUT_MS = 10000;
 
 const TOOL_SCHEMAS: Record<ToolName, z.ZodTypeAny> = {
+  get_usual_order: z.object({}).strict(),
   search_restaurants: z.object({
     city: z.string().optional(),
     cuisine: z.string().optional(),
@@ -191,6 +192,7 @@ export class ToolExecutorService {
 
   private resolveHandler(toolName: string): (args: Record<string, unknown>, userId: string) => Promise<Record<string, unknown>> {
     const handlers: Record<string, (args: Record<string, unknown>, userId: string) => Promise<Record<string, unknown>>> = {
+      get_usual_order: (_args, uid) => this.callRegistry('getUsualOrder', {}, uid),
       search_restaurants: (args, uid) => this.callRegistry('searchRestaurants', args, uid),
       get_menu: (args, uid) => this.callRegistry('getMenu', args, uid),
       add_to_cart: (args, uid) => this.callRegistry('addToCart', args, uid),
@@ -240,7 +242,7 @@ export class ToolExecutorService {
   }
 
   private async callRegistry(
-    method: 'searchRestaurants' | 'getMenu' | 'addToCart' | 'viewCart' | 'previewOrder' | 'placeOrder' | 'trackOrder' | 'cancelOrder',
+    method: 'getUsualOrder' | 'searchRestaurants' | 'getMenu' | 'addToCart' | 'viewCart' | 'previewOrder' | 'placeOrder' | 'trackOrder' | 'cancelOrder',
     args: Record<string, unknown>,
     userId: string,
   ): Promise<Record<string, unknown>> {

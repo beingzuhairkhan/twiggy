@@ -34,7 +34,8 @@ export class OrderTransitionService {
       { new: true },
     );
     if (updated) {
-      await this.events.emitToUser(String(updated.userId), `order.${targetStatus.toLowerCase()}`, {
+      await this.events.emitToUser(String(updated.userId), 'order_status', {
+        type: 'order_status',
         orderId: String(updated._id),
         orderNumber: updated.orderNumber,
         status: targetStatus,
