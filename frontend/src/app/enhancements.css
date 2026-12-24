@@ -355,3 +355,12 @@ html[data-scroll-mode="page"],body[data-scroll-mode="page"]{height:auto;overflow
 @media(max-width:1020px){.genie-layout{grid-template-columns:minmax(155px,20vw) minmax(0,1fr) minmax(245px,27vw)}.restaurant-grid{gap:13px}}
 @media(max-width:900px){.genie-layout{grid-template-columns:1fr}.chat-side{position:static;height:auto;overflow:visible}.restaurant-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:620px){.restaurant-grid{grid-template-columns:1fr;gap:12px}.restaurant-cover{height:185px}.restaurant-info{padding:13px}.genie-layout{height:auto;min-height:calc(100dvh - 65px)}}
+
+/* Discover hero contrast and background */
+.discover-page .hero{background:#fff;border:1px solid #eee9e1;box-shadow:0 14px 38px #2d26150b}
+.discover-page .hero-copy{color:#292821;background:linear-gradient(135deg,#fff 0%,#fffaf5 100%)}
+.discover-page .hero-copy>.eyebrow{color:#857e72}
+.discover-page .hero h1{color:#25241f}
+.discover-page .hero h1 em{color:#e86347}
+.discover-page .hero-art{background:radial-gradient(ellipse at 50% 35%,#fff8e9 0%,#f3eadb 60%,#e9dfcf 100%)}
+.discover-page .hero-art:after{background:linear-gradient(0deg,#27231c62,transparent 45%)}
