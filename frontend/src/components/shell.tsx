@@ -64,7 +64,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
           setDeliveryCity("");
           session.clear();
           syncUser(null);
-          if (requiresAuth(path)) router.replace(`/login?next=${encodeURIComponent(path)}`);
+          if (requiresAuth(path)) {
+            sessionStorage.setItem("twiggy_auth_next", path);
+            router.replace(`/login?next=${encodeURIComponent(path)}`);
+          }
         } else {
           console.error("Failed to refresh the authenticated shell.", error);
         }
@@ -75,7 +78,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
     return () => { window.removeEventListener("twiggy:auth", sync); };
   }, [path, router, syncUser, setCart, clearCart, client]);
   useEffect(() => {
-    if (ready && !session.access && requiresAuth(path)) router.replace(`/login?next=${encodeURIComponent(path)}`);
+    if (ready && !session.access && requiresAuth(path)) {
+      sessionStorage.setItem("twiggy_auth_next", path);
+      router.replace(`/login?next=${encodeURIComponent(path)}`);
+    }
   }, [path, ready, router]);
   if (path === "/login" || path === "/signup" || path === "/onboarding") return <>{children}</>;
   const logout = async () => {

@@ -17,7 +17,7 @@ import { restaurantCoverFor } from "@/components/restaurant-card";
 import { updateDishQuantityOptimistically } from "@/lib/cart-cache";
 
 type MenuResponse = { restaurant: Restaurant; dishes: Dish[]; total: number; page: number; limit: number };
-type GroupCart = { token: string; cart: Cart };
+type GroupCart = { groupId: string; items: { memberUserId: string; dishId: string; name: string; quantity: number; itemTotal: number }[] };
 type AddVariables = { dish: Dish; count: number; customizations: Record<string, string> };
 const PAGE_SIZE = 30;
 
@@ -74,20 +74,12 @@ export default function RestaurantDetail() {
   const addMutation = useMutation<Cart | GroupCart, Error, AddVariables, { previous: Cart }>({
     mutationFn: ({ dish, count, customizations }) =>
       groupToken
-        ? api<GroupCart>(`/api/group-carts/${encodeURIComponent(groupToken)}/items`, { method: "POST", body: JSON.stringify({ dishId: dish._id, quantity: count }) })
+        ? api<GroupCart>(`/api/group/${encodeURIComponent(groupToken)}/items`, { method: "POST", body: JSON.stringify({ dishId: dish._id, quantity: count }) })
         : api<Cart>("/api/cart/items", { method: "POST", body: JSON.stringify({ dishId: dish._id, quantity: count, customizations }) }),
     onMutate: async ({ dish, count }) => {
       await queryClient.cancelQueries({ queryKey: CART_QUERY_KEY });
       const previous = queryClient.getQueryData<Cart>(CART_QUERY_KEY) ?? null;
-      if (groupToken) {
-        const previousGroup = queryClient.getQueryData<GroupCart>(["group-cart", groupToken]);
-        if (previousGroup?.cart) {
-          queryClient.setQueryData(["group-cart", groupToken], {
-            ...previousGroup,
-            cart: addDishOptimistically(previousGroup.cart, dish, count, restaurant?.id || restaurant?._id || id, restaurant?.deliveryFee ?? 0),
-          });
-        }
-      } else {
+      if (!groupToken) {
         writeCart(queryClient, addDishOptimistically(previous, dish, count, restaurant?.id || restaurant?._id || id, restaurant?.deliveryFee ?? 0));
       }
       return { previous };
@@ -99,7 +91,7 @@ export default function RestaurantDetail() {
       setSelected(null);
     },
     onError: (cause, _variables, context) => {
-      if (groupToken) queryClient.invalidateQueries({ queryKey: ["group-cart", groupToken] });
+      if (groupToken) void queryClient.invalidateQueries({ queryKey: ["group-cart", groupToken] });
       else writeCart(queryClient, context?.previous ?? null);
       if (cause instanceof ApiError && cause.status === 401) {
         session.clear();

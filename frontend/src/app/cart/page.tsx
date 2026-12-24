@@ -9,7 +9,7 @@ import { PageTitle, Spinner } from "@/components/shell";
 import { CART_QUERY_KEY } from "@/hooks/use-cart";
 import { updateDishQuantityOptimistically, writeCart } from "@/lib/cart-cache";
 
-type GroupCart = { token: string };
+type GroupCart = { groupId?: string; token?: string };
 
 export default function CartPage() {
   const client = useQueryClient(); const reduce = useReducedMotion();
@@ -39,11 +39,17 @@ export default function CartPage() {
     onError: (_error, _variables, context) => { writeCart(client, context?.previous ?? null); toast.error("Could not clear your cart."); },
   });
   const share = useMutation({
-    mutationFn: () => api<GroupCart>("/api/group-carts", { method: "POST" }),
+    mutationFn: () => api<GroupCart>("/api/group", {
+      method: "POST",
+      body: JSON.stringify({ restaurantId: cart?.restaurantId }),
+    }),
     onSuccess: async group => {
-      const link = `${window.location.origin}/group/${encodeURIComponent(group.token)}`;
+      const groupId = group.groupId ?? group.token ?? "";
+      const link = `${window.location.origin}/group/${encodeURIComponent(groupId)}`;
+      const text = `Join our ${restaurant?.name ?? "Twiggy"} group order: ${link}`;
       await navigator.clipboard.writeText(link);
-      toast.success("Group link copied.");
+      window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+      toast.success("Group link copied and WhatsApp share opened.");
     },
     onError: error => toast.error(error instanceof Error ? error.message : "Could not create a group link."),
   });

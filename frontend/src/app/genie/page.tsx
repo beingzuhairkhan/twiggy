@@ -16,6 +16,7 @@ type Trace = { id?: string; tool: string; status?: "running" | "completed" | "fa
 type GenieRestaurant = { id: string; name: string; cuisine: string; rating: number; etaMinutes: number; etaIsEstimate?: boolean; isOpen?: boolean; deliveryFee: number; description?: string };
 type GenieDish = { id: string; name: string; price: number; isVeg: boolean; isJainFriendly: boolean; allergens?: string[] };
 type GenieOption = { index: number; restaurantId: string; restaurantName: string; dishId: string; dishName: string; pricePaise: number; rating: number; etaMinutes?: number };
+type SuggestionApiResponse = { weatherLine: string; reason: string; suggestions: string[]; dishes: { dishId: string; name: string; restaurantName: string; pricePaise: number }[] };
 type GenieCartResult = { empty?: boolean; restaurantId?: string | null; cartVersion?: number; items?: { dishId: string; name: string; quantity: number; unitPrice: number; itemTotal: number; isVeg: boolean; allergens?: string[]; spiceLevel?: number; customizations?: Record<string, string> }[]; subtotal?: number; deliveryFee?: number; tax?: number; total?: number };
 type GenieResult = { tool: string; ok: boolean; result?: GenieCartResult & { restaurants?: GenieRestaurant[]; dishes?: GenieDish[]; options?: GenieOption[]; restaurant?: { id: string; name: string }; confirmationId?: string; pricing?: { total?: number }; orderId?: string; orderNumber?: string; status?: string } };
 type Message = { role: "user" | "assistant"; content: string; traces?: Trace[]; cards?: GenieResult[] };
@@ -190,22 +191,12 @@ function GenieView() {
     queryKey: ["genie-suggestions"],
     staleTime: 60_000,
     queryFn: async () => {
-      let lat: number | undefined;
-      let lng: number | undefined;
-      try {
-        const position = await new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 2500 }));
-        lat = position.coords.latitude;
-        lng = position.coords.longitude;
-      } catch {
-        lat = undefined;
-        lng = undefined;
-      }
-      const params = new URLSearchParams();
-      if (lat !== undefined && lng !== undefined) {
-        params.set("deliveryLat", String(lat));
-        params.set("deliveryLng", String(lng));
-      }
-      return api<{ suggestions: string[] }>(`/api/restaurants/suggestions${params.size ? `?${params}` : ""}`);
+      const query = new URLSearchParams();
+      const mockTime = params.get("mockTime");
+      const mockWeather = params.get("mockWeather");
+      if (mockTime) query.set("mockTime", mockTime);
+      if (mockWeather) query.set("mockWeather", mockWeather);
+      return api<SuggestionApiResponse>(`/api/suggestions${query.size ? `?${query}` : ""}`);
     },
   });
   const suggestions = suggestionsQuery.data?.suggestions ?? baseSuggestions;
@@ -299,6 +290,25 @@ function GenieView() {
     if (!value.trim() || busy || voiceBusy) return;
     if (!session.access) { router.push(`/login?next=${encodeURIComponent("/genie")}`); return; }
     const message = normalizeGenieMessage(value);
+    if (/kuch\s+(suggest|recommend)|suggest\s+(karo|kar do)|recommend\s+(karo|kar do)/i.test(message)) {
+      setText(""); setError(""); setBusy(true);
+      setMessages(current => [...current, { role: "user", content: message }, { role: "assistant", content: "" }]);
+      try {
+        const query = new URLSearchParams();
+        const mockTime = params.get("mockTime");
+        const mockWeather = params.get("mockWeather");
+        if (mockTime) query.set("mockTime", mockTime);
+        if (mockWeather) query.set("mockWeather", mockWeather);
+        const suggestion = await api<SuggestionApiResponse>(`/api/suggestions${query.size ? `?${query}` : ""}`);
+        const reply = `${suggestion.weatherLine}. ${suggestion.reason}\n${suggestion.dishes.map(dish => `${dish.name} at ${dish.restaurantName} · ${money(dish.pricePaise)}`).join("\n")}`;
+        setMessages(current => current.map((item, index) => index === current.length - 1 ? { ...item, content: reply } : item));
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not load suggestions.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
     audio.current?.pause(); setSpeaking(false);
     setText(""); setError(""); setMessages(current => [...current, { role: "user", content: message }, { role: "assistant", content: "", traces: [] }]); setBusy(true);
     const controller = new AbortController(); requestController.current = controller;

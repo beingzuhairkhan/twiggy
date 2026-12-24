@@ -104,7 +104,12 @@ export class RestaurantsController {
   private async profileOf(req: Request & { user?: AuthedRequest['user'] }) {
     if (!req.user) return undefined;
     const user = req.user.profile ?? await this.usersService.getProfile(req.user.userId);
-    return { dietaryPreference: user.dietaryPreference, allergens: user.allergens, city: user.city };
+    return {
+      dietaryPreference: user.dietaryPreference,
+      allergens: user.allergens,
+      city: user.city,
+      defaultBudget: user.defaultBudget,
+    };
   }
 
   private deliveryLocation(query: { deliveryLat?: number; deliveryLng?: number }) {

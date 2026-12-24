@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { OrdersController } from './orders.controller';
 import { OrdersService } from './orders.service';
@@ -23,7 +23,7 @@ import { BudgetGuardService } from '../ai/guardrails/budget-guard.service';
       { name: Order.name, schema: OrderSchema },
       { name: IdempotencyRecord.name, schema: IdempotencyRecordSchema },
     ]),
-    CartModule,
+    forwardRef(() => CartModule),
     RestaurantsModule,
     ConfirmationsModule,
     EventsCoreModule,

@@ -10,6 +10,7 @@ import { DietaryGuardService } from '../ai/guardrails/dietary-guard.service';
 import { AllergenGuardService } from '../ai/guardrails/allergen-guard.service';
 import { AuthModule } from '../auth/auth.module';
 import { RedisModule } from '../redis/redis.module';
+import { SuggestionsController } from './suggestions.controller';
 
 @Module({
   imports: [
@@ -20,7 +21,7 @@ import { RedisModule } from '../redis/redis.module';
     AuthModule,
     RedisModule,
   ],
-  controllers: [RestaurantsController],
+  controllers: [RestaurantsController, SuggestionsController],
   providers: [RestaurantsService, RestaurantsRepository, EtaEstimatorService, DietaryGuardService, AllergenGuardService],
   exports: [RestaurantsService, RestaurantsRepository, EtaEstimatorService],
 })
