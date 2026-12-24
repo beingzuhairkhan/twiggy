@@ -15,6 +15,7 @@ import { SignupDto, LoginDto, UpdateProfileDto } from './dto/auth.dto';
 import { AppConfig } from '../config/configuration';
 import { sha256Hex, randomToken } from '../common/utils/crypto';
 import { getEnv } from '../config/env.helper';
+import { toPaise } from '../common/utils/helpers';
 
 const GENERIC_AUTH_ERROR = 'Invalid email or password.';
 
@@ -54,7 +55,7 @@ export class AuthService {
       address: dto.address,
       city: dto.city,
       dietaryPreference: dto.dietaryPreference,
-      defaultBudget: dto.defaultBudget,
+      defaultBudget: dto.defaultBudget === undefined ? undefined : toPaise(dto.defaultBudget),
       allergens: dto.allergens ?? [],
       role: UserRole.USER,
       isActive: true,

@@ -4,7 +4,6 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { RestaurantsService } from '../restaurants/restaurants.service';
-import { RestaurantsRepository } from '../restaurants/restaurants.repository';
 import { CartService } from '../cart/cart.service';
 import { OrdersService } from '../orders/orders.service';
 import { ConfirmationsService } from '../confirmations/confirmations.service';
@@ -32,7 +31,6 @@ export class McpToolRegistryService {
 
   constructor(
     private readonly restaurantsService: RestaurantsService,
-    private readonly restaurantsRepository: RestaurantsRepository,
     private readonly cartService: CartService,
     private readonly ordersService: OrdersService,
     private readonly confirmationsService: ConfirmationsService,
@@ -263,7 +261,7 @@ export class McpToolRegistryService {
     const requestedCuisine = args.cuisine as string | undefined;
     const vegetarianCuisine = typeof requestedCuisine === 'string'
       && /^(?:pure\s*)?(?:veg|vegetarian)(?:\s+(?:food|restaurants?))?$/i.test(requestedCuisine.trim());
-    const { items, total } = await this.restaurantsRepository.search(
+    const { items, total } = await this.restaurantsService.search(
       {
         city: args.city as string | undefined,
         cuisine: vegetarianCuisine ? undefined : requestedCuisine,
@@ -281,10 +279,9 @@ export class McpToolRegistryService {
       },
       profile,
     );
-    const restaurants = await Promise.all(items.map((r) => this.restaurantsService.toView(r)));
     return {
       total,
-      restaurants: restaurants.map((r) => ({
+      restaurants: items.map((r) => ({
         id: r.id,
         name: this.injectionGuard.fenceUntrusted(r.name),
         cuisine: r.cuisine,

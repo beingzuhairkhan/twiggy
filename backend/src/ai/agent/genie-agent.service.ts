@@ -371,11 +371,15 @@ export class GenieAgentService {
       let turnResults: ToolExecutionResult[] = [];
 
       if (modelToolCalls.length > 0) {
+        const vegetarianRequested = user.dietaryPreference === 'veg'
+          || user.dietaryPreference === 'jain'
+          || /\b(?:veg|vegetarian)\b/i.test(message);
         turnCalls = modelToolCalls.map((tc) => {
           let args: Record<string, unknown> = {};
           try { args = JSON.parse(tc.arguments) as Record<string, unknown>; } catch { args = {}; }
           // Never allow model-supplied userId
           delete args.userId;
+          if (tc.name === 'search_restaurants' && vegetarianRequested) args.vegOnly = true;
           return { id: tc.id, name: tc.name, args };
         });
         for (const call of turnCalls) {
@@ -704,7 +708,7 @@ export class GenieAgentService {
     if (intent.cuisines.length > 0 || intent.maxBudgetRupees !== undefined || intent.maxEtaMinutes !== undefined || intent.spiceLevel !== undefined) {
       return true;
     }
-    return /\b(prawn|chicken|paneer|egg|vegetarian|jain|dessert|dinner|food|healthy|spicy)\b/i.test(message);
+    return /\b(prawn|chicken|paneer|egg|veg|vegetarian|jain|dessert|dinner|food|healthy|spicy)\b/i.test(message);
   }
 
   private isMakeItTwo(message: string): boolean {
@@ -869,7 +873,7 @@ export class GenieAgentService {
         city: user.city,
         q: query,
         limit: 10,
-        ...(user.dietaryPreference === 'veg' || user.dietaryPreference === 'jain' ? { vegOnly: true } : {}),
+        ...(user.dietaryPreference === 'veg' || user.dietaryPreference === 'jain' || /\b(?:veg|vegetarian)\b/i.test(message) ? { vegOnly: true } : {}),
       };
       const search = await this.executeFollowUpCall(
         userId,
@@ -945,7 +949,8 @@ export class GenieAgentService {
       }
       const candidates = menuExecution.results.flatMap((result, index) =>
         result.ok
-          ? this.menuDishCandidates(result.result ?? {}, restaurants[index], query, false)
+          ? this.menuDishCandidates(result.result ?? {}, restaurants[index], query, false,
+            user.dietaryPreference === 'veg' || user.dietaryPreference === 'jain' || /\b(?:veg|vegetarian)\b/i.test(message))
           : []);
       const deduplicated = new Map<string, MenuDishCandidate>();
       for (const option of candidates) {
@@ -1183,7 +1188,7 @@ export class GenieAgentService {
       ...(intent.maxBudgetRupees ? { maxBudget: intent.maxBudgetRupees } : {}),
       ...(intent.maxEtaMinutes ? { maxEta: intent.maxEtaMinutes } : {}),
       ...(intent.spiceLevel ? { spiceLevel: intent.spiceLevel } : {}),
-      ...(user.dietaryPreference === 'veg' || user.dietaryPreference === 'jain' ? { vegOnly: true } : {}),
+      ...(user.dietaryPreference === 'veg' || user.dietaryPreference === 'jain' || /\b(?:veg|vegetarian)\b/i.test(message) ? { vegOnly: true } : {}),
     };
     const search = await this.executeFollowUpCall(
       userId,
@@ -1248,9 +1253,11 @@ export class GenieAgentService {
       const result = menuExecution.results[index];
       if (!result?.ok) continue;
       const candidatesForMenu = dishQuery
-        ? this.menuDishCandidates(result.result ?? {}, candidates[index], dishQuery, true)
+        ? this.menuDishCandidates(result.result ?? {}, candidates[index], dishQuery, true,
+          user.dietaryPreference === 'veg' || user.dietaryPreference === 'jain' || /\b(?:veg|vegetarian)\b/i.test(message))
         : [];
-      selected = candidatesForMenu[0] ?? this.firstAvailableDish(result.result ?? {}, candidates[index]);
+      const vegOnly = user.dietaryPreference === 'veg' || user.dietaryPreference === 'jain' || /\b(?:veg|vegetarian)\b/i.test(message);
+      selected = candidatesForMenu[0] ?? this.firstAvailableDish(result.result ?? {}, candidates[index], vegOnly);
       if (selected) break;
     }
 
@@ -1357,12 +1364,13 @@ export class GenieAgentService {
   private firstAvailableDish(
     result: Record<string, unknown>,
     fallbackRestaurant: { id: string; name: string },
+    vegOnly = false,
   ): MenuDishCandidate | undefined {
     const dishes = Array.isArray(result.dishes)
       ? result.dishes.filter((dish): dish is Record<string, unknown> =>
         typeof dish === 'object' && dish !== null && !Array.isArray(dish))
       : [];
-    const dish = dishes.find((item) => item.isAvailable !== false);
+    const dish = dishes.find((item) => item.isAvailable !== false && (!vegOnly || item.isVeg === true));
     if (!dish) return undefined;
     const id = this.displayToolText(dish.id);
     if (!id) return undefined;
@@ -1437,6 +1445,7 @@ export class GenieAgentService {
     fallbackRestaurant: { id: string; name: string },
     query: string,
     exactOnly: boolean,
+    vegOnly = false,
   ): MenuDishCandidate[] {
     const restaurant = typeof result.restaurant === 'object' && result.restaurant !== null
       ? result.restaurant as Record<string, unknown>
@@ -1457,7 +1466,7 @@ export class GenieAgentService {
         : normalizedName.includes(normalizedQuery)
           || queryTokens.every(token => normalizedName.includes(token))
           || normalizedQuery.split(' ').every(token => normalizedName.includes(token));
-      if (!matches || dish.isAvailable === false) return [];
+      if (!matches || dish.isAvailable === false || (vegOnly && dish.isVeg !== true)) return [];
       const dishId = this.displayToolText(dish.id);
       if (!dishId) return [];
       return [{

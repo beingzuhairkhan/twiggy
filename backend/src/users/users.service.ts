@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { User, UserDocument } from './schemas/user.schema';
+import { toPaise } from '../common/utils/helpers';
 
 @Injectable()
 export class UsersService {
@@ -25,9 +26,11 @@ export class UsersService {
   }
 
   async updateProfile(id: string, patch: Partial<User>): Promise<UserDocument> {
+    const normalizedPatch = { ...patch };
+    if (normalizedPatch.defaultBudget !== undefined) normalizedPatch.defaultBudget = toPaise(normalizedPatch.defaultBudget);
     const user = await this.userModel.findByIdAndUpdate(
       id,
-      { $set: patch },
+      { $set: normalizedPatch },
       { new: true, runValidators: true },
     );
     if (!user) {
@@ -65,7 +68,7 @@ export class UsersService {
       city: params.city,
       dietaryPreference: params.diet,
       allergens: params.allergens,
-      defaultBudget: params.budget,
+      defaultBudget: toPaise(params.budget),
       preferredCuisines: [],
       spicePreference: 2,
       role: 'user',
