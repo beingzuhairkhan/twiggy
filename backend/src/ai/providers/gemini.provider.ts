@@ -66,6 +66,13 @@ export class GeminiProvider implements AiProvider {
               maxOutputTokens: request.maxTokens ?? 2048,
               temperature: request.temperature ?? 0.3,
             },
+            toolConfig: request.toolChoice
+              ? {
+                  functionCallingConfig: {
+                    mode: request.toolChoice === 'required' ? 'ANY' : 'AUTO',
+                  },
+                }
+              : undefined,
           }),
           signal: controller.signal,
         },

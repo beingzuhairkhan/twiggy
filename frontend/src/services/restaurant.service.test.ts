@@ -45,7 +45,7 @@ describe("restaurant location ordering", () => {
     const result = deduplicateDiscoverFeeds(feeds, "Mumbai");
     expect(result.popular.map(item => item.id)).toEqual(["shared", "pune"]);
     expect(result.fastest.map(item => item.id)).toEqual(["delhi"]);
-    expect(result.budget).toEqual([]);
+    expect(result.budget.map(item => item.id)).toEqual(["pune"]);
     expect(result.vegetarian.map(item => item.id)).toEqual(["veg"]);
   });
 

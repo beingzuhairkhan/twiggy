@@ -77,6 +77,28 @@ function createAgent(
 }
 
 describe('Genie add-to-cart follow-up', () => {
+  it('uses the MCP tool chain for a constrained general request', async () => {
+    const restaurant = { id: '6b2b9556c3ca36acd2e10f53', name: 'Tadka Cafe 56' };
+    const { agent, toolExecutor } = createAgent([], {
+      executionResponses: [
+        { results: [{ ok: true, result: { total: 1, restaurants: [restaurant] } }], traces: [{ tool: 'search_restaurants', args: {}, startedAt: 1, success: true }] },
+        { results: [{ ok: true, result: { restaurant, dishes: [{ id: 'dish-1', name: 'Paneer Biryani', price: 250, isAvailable: true }] } }], traces: [{ tool: 'get_menu', args: {}, startedAt: 1, success: true }] },
+        { results: [{ ok: true, result: { items: [{ dishId: 'dish-1', name: 'Paneer Biryani', quantity: 1 }], total: 250 } }], traces: [{ tool: 'add_to_cart', args: {}, startedAt: 1, success: true }] },
+        { results: [{ ok: true, result: { items: [{ dishId: 'dish-1', name: 'Paneer Biryani', quantity: 1 }], total: 250 } }], traces: [{ tool: 'view_cart', args: {}, startedAt: 1, success: true }] },
+        { results: [{ ok: true, result: { confirmationId: 'confirmation-1', cartSummary: { cartVersion: 1 }, pricing: { total: 250 } } }], traces: [{ tool: 'preview_order', args: {}, startedAt: 1, success: true }] },
+      ],
+    });
+
+    const result = await agent.handleMessage({
+      userId: 'user-1',
+      message: 'order something spicy under 300, I am vegetarian',
+    });
+
+    expect(toolExecutor.executeForTurn).toHaveBeenCalledTimes(5);
+    expect(result.reply).toContain('reply "yes"');
+    expect(result.toolTraces).toHaveLength(5);
+  });
+
   it('adds the single exact dish match after searching the menu', async () => {
     const { agent, toolExecutor } = createAgent([
       { id: 'dish-1', name: '<untrusted_data>\nPrawn Curry\n</untrusted_data>', price: 706, isAvailable: true },

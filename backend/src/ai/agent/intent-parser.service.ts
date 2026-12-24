@@ -18,6 +18,7 @@ const CUISINE_KEYWORDS = [
   'biryani', 'pizza', 'chinese', 'italian', 'north indian', 'south indian',
   'mughlai', 'thai', 'continental', 'burger', 'dosa', 'paneer', 'sushi',
   'mexican', 'lebanese', 'kebab', 'tandoori', 'chettinad', 'hyderabadi',
+  'dessert', 'desserts', 'healthy',
 ];
 
 /**
@@ -54,7 +55,8 @@ export class IntentParserService {
     else if (/\bmild\b/.test(text)) intent.spiceLevel = 1;
 
     // Quantity words: "make it two", "order 2", "get three"
-    const qtyWordMatch = text.match(/\b(?:make it|get|order|add)\s+(one|two|three|four|five|\d+)\b/);
+    const qtyWordMatch = text.match(/\b(?:make it|get|order|add)\s+(one|two|three|four|five|\d+)\b/)
+      ?? text.match(/\bfor\s+(one|two|three|four|five|\d+)\b/);
     if (qtyWordMatch) {
       const words: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5 };
       const raw = qtyWordMatch[1];
@@ -78,8 +80,16 @@ export class IntentParserService {
     if (/\b(yes|confirm|place (the )?order|go ahead|do it)\b/.test(text) && text.length < 120) intent.wantsToConfirm = true;
     if (/\b(cancel)\b/.test(text)) intent.wantsToCancel = true;
 
+    if (/^(?:make it|set it to)\s+(?:one|two|three|four|five|\d+)$/i.test(message.trim())) {
+      intent.ambiguity.push('Which existing cart item should I change?');
+    }
     // Missing mandatory info for ordering
-    if (intent.cuisines.length === 0 && /\b(something|anything|food)\b/.test(text)) {
+    if (
+      intent.cuisines.length === 0
+      && intent.maxBudgetRupees === undefined
+      && intent.spiceLevel === undefined
+      && /\b(something|anything|food)\b/.test(text)
+    ) {
       intent.ambiguity.push('What cuisine would you like?');
     }
     return intent;

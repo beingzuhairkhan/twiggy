@@ -41,7 +41,7 @@ export class RestaurantsService {
     const profileKey = profile
       ? { dietaryPreference: profile.dietaryPreference, allergens: [...(profile.allergens ?? [])].sort() }
       : undefined;
-    return this.cached<RestaurantPage>('search', { filters, profile: profileKey }, 30_000, async () => {
+    return this.cached<RestaurantPage>('search', { filters, profile: profileKey }, 60_000, async () => {
       const paginateAfterEta = filters.maxEtaMinutes !== undefined || filters.sortBy === 'eta';
       const { items, total: repositoryTotal } = await this.repository.search(filters, profile, { paginate: !paginateAfterEta });
       const deliveryLocation = this.deliveryLocation(filters.deliveryLat, filters.deliveryLng);
@@ -95,7 +95,7 @@ export class RestaurantsService {
     const page = filters.page ?? 1;
     const limit = Math.min(filters.limit ?? 20, 50);
     const profileKey = { dietaryPreference: profile.dietaryPreference, allergens: [...(profile.allergens ?? [])].sort() };
-    return this.cached('menu', { id, filters, profile: profileKey }, 30_000, async () => {
+    return this.cached('menu', { id, filters, profile: profileKey }, 60_000, async () => {
       const deliveryLocation = this.deliveryLocation(filters.deliveryLat, filters.deliveryLng);
       const [restaurant, menu] = await Promise.all([
         this.getById(id, deliveryLocation),

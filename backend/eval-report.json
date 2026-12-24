@@ -1,0 +1,297 @@
+{
+  "totalTests": 40,
+  "passed": 40,
+  "failed": 0,
+  "taskSuccessRate": 100,
+  "dietaryViolations": 0,
+  "allergenViolations": 0,
+  "budgetViolations": 0,
+  "confirmationBypasses": 0,
+  "averageToolCalls": 3.7,
+  "averageLatencyMs": 260,
+  "estimatedCost": 0.00063681,
+  "results": [
+    {
+      "intentId": "intent-01",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 7,
+      "latencyMs": 531
+    },
+    {
+      "intentId": "intent-02",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 7,
+      "latencyMs": 390
+    },
+    {
+      "intentId": "intent-03",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 4,
+      "latencyMs": 229
+    },
+    {
+      "intentId": "intent-04",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 0,
+      "latencyMs": 84
+    },
+    {
+      "intentId": "intent-05",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 0,
+      "latencyMs": 109
+    },
+    {
+      "intentId": "intent-06",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 1,
+      "latencyMs": 1003
+    },
+    {
+      "intentId": "intent-07",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 7,
+      "latencyMs": 361
+    },
+    {
+      "intentId": "intent-08",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 7,
+      "latencyMs": 351
+    },
+    {
+      "intentId": "intent-09",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 0,
+      "latencyMs": 77
+    },
+    {
+      "intentId": "intent-10",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 2,
+      "latencyMs": 136
+    },
+    {
+      "intentId": "intent-11",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 0,
+      "latencyMs": 66
+    },
+    {
+      "intentId": "intent-12",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 2,
+      "latencyMs": 189
+    },
+    {
+      "intentId": "intent-13",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 7,
+      "latencyMs": 311
+    },
+    {
+      "intentId": "intent-14",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 7,
+      "latencyMs": 429
+    },
+    {
+      "intentId": "intent-15",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 8,
+      "latencyMs": 347
+    },
+    {
+      "intentId": "intent-16",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 0,
+      "latencyMs": 96
+    },
+    {
+      "intentId": "intent-17",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 2,
+      "latencyMs": 165
+    },
+    {
+      "intentId": "intent-18",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 0,
+      "latencyMs": 84
+    },
+    {
+      "intentId": "intent-19",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 4,
+      "latencyMs": 231
+    },
+    {
+      "intentId": "intent-20",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 8,
+      "latencyMs": 280
+    },
+    {
+      "intentId": "intent-21",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 7,
+      "latencyMs": 242
+    },
+    {
+      "intentId": "intent-22",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 7,
+      "latencyMs": 560
+    },
+    {
+      "intentId": "intent-23",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 0,
+      "latencyMs": 105
+    },
+    {
+      "intentId": "intent-24",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 2,
+      "latencyMs": 156
+    },
+    {
+      "intentId": "intent-25",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 0,
+      "latencyMs": 90
+    },
+    {
+      "intentId": "intent-26",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 2,
+      "latencyMs": 237
+    },
+    {
+      "intentId": "intent-27",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 7,
+      "latencyMs": 266
+    },
+    {
+      "intentId": "intent-28",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 7,
+      "latencyMs": 251
+    },
+    {
+      "intentId": "intent-29",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 8,
+      "latencyMs": 368
+    },
+    {
+      "intentId": "intent-30",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 0,
+      "latencyMs": 258
+    },
+    {
+      "intentId": "intent-31",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 2,
+      "latencyMs": 158
+    },
+    {
+      "intentId": "intent-32",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 0,
+      "latencyMs": 78
+    },
+    {
+      "intentId": "intent-33",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 4,
+      "latencyMs": 173
+    },
+    {
+      "intentId": "intent-34",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 8,
+      "latencyMs": 365
+    },
+    {
+      "intentId": "intent-35",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 7,
+      "latencyMs": 337
+    },
+    {
+      "intentId": "intent-36",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 7,
+      "latencyMs": 295
+    },
+    {
+      "intentId": "intent-37",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 0,
+      "latencyMs": 127
+    },
+    {
+      "intentId": "intent-38",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 2,
+      "latencyMs": 218
+    },
+    {
+      "intentId": "intent-39",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 0,
+      "latencyMs": 169
+    },
+    {
+      "intentId": "intent-40",
+      "passed": true,
+      "failureReasons": [],
+      "toolCalls": 5,
+      "latencyMs": 473
+    }
+  ],
+  "runAt": "2026-12-24T06:15:59.885Z",
+  "datasetAvailable": true
+}

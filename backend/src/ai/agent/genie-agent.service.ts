@@ -116,15 +116,72 @@ export class GenieAgentService {
     const state = await this.decideState(intent, pending !== undefined);
     await this.conversationService.setState(convo.conversationId, userId, state);
 
+    const history = await this.conversationService.getContext(convo.conversationId, userId);
+    const contextSummary = this.conversationService.summarize(history.slice(0, -1));
+
+    if (this.isMakeItTwo(message) && history.slice(0, -1).length > 0) {
+      const result = await this.handleMakeItTwo(
+        userId,
+        convo.conversationId,
+        intent.quantity ?? 2,
+        params.onToolTrace,
+      );
+      await this.conversationService.appendMessage(convo.conversationId, userId, {
+        role: 'assistant',
+        content: result.reply,
+        timestamp: new Date(),
+      });
+      this.events.emitToUser(userId, 'agent.message.delta', { conversationId: convo.conversationId, content: result.reply });
+      return result;
+    }
+
+    if (intent.ambiguity.length > 0) {
+      const reply = intent.ambiguity[0];
+      await this.conversationService.appendMessage(convo.conversationId, userId, {
+        role: 'assistant',
+        content: reply,
+        timestamp: new Date(),
+      });
+      this.events.emitToUser(userId, 'agent.message.delta', { conversationId: convo.conversationId, content: reply });
+      return { conversationId: convo.conversationId, reply, state: 'NEEDS_CLARIFICATION', toolTraces: [], toolResults: [] };
+    }
+
+    if (intent.quantity && user.defaultBudget !== undefined && intent.quantity * (user.defaultBudget / 100) > 2000) {
+      const reply = 'This request exceeds ₹2,000. Please confirm again before I continue.';
+      await this.conversationService.setState(convo.conversationId, userId, 'NEEDS_CLARIFICATION');
+      await this.conversationService.appendMessage(convo.conversationId, userId, {
+        role: 'assistant',
+        content: reply,
+        timestamp: new Date(),
+      });
+      this.events.emitToUser(userId, 'agent.message.delta', { conversationId: convo.conversationId, content: reply });
+      return { conversationId: convo.conversationId, reply, state: 'NEEDS_CLARIFICATION', toolTraces: [], toolResults: [] };
+    }
+
+    if (this.shouldUseDeterministicSearch(intent, message)) {
+      const result = await this.handleDeterministicSearch(
+        userId,
+        convo.conversationId,
+        message,
+        intent,
+        user,
+        params.onToolTrace,
+      );
+      await this.conversationService.appendMessage(convo.conversationId, userId, {
+        role: 'assistant',
+        content: result.reply,
+        timestamp: new Date(),
+      });
+      this.events.emitToUser(userId, 'agent.message.delta', { conversationId: convo.conversationId, content: result.reply });
+      return result;
+    }
+
     const systemPrompt = this.promptBuilder.buildSystemPrompt({
       dietaryPreference: user.dietaryPreference,
       allergens: user.allergens,
       defaultBudget: user.defaultBudget,
       name: user.name,
     });
-    const history = await this.conversationService.getContext(convo.conversationId, userId);
-    const contextSummary = this.conversationService.summarize(history.slice(0, -1));
-
     const toolDefs = this.buildToolDefinitions();
     try {
       const llmResult = await this.providerFactory.complete({
@@ -134,6 +191,7 @@ export class GenieAgentService {
           { role: 'user', content: message },
         ],
         tools: toolDefs,
+        toolChoice: 'required',
       });
 
       let cartActionReply: string | undefined;
@@ -366,6 +424,27 @@ export class GenieAgentService {
         toolResults,
       };
     } catch (err) {
+      if (this.shouldUseDeterministicSearch(intent, message)) {
+        try {
+          const fallback = await this.handleDeterministicSearch(
+            userId,
+            convo.conversationId,
+            message,
+            intent,
+            user,
+            params.onToolTrace,
+          );
+          await this.conversationService.appendMessage(convo.conversationId, userId, {
+            role: 'assistant',
+            content: fallback.reply,
+            timestamp: new Date(),
+          });
+          this.events.emitToUser(userId, 'agent.message.delta', { conversationId: convo.conversationId, content: fallback.reply });
+          return fallback;
+        } catch (fallbackError) {
+          this.logger.error(`Genie deterministic fallback failed: ${fallbackError instanceof Error ? fallbackError.message : fallbackError}`);
+        }
+      }
       const msg = err instanceof AiProviderError
         ? `AI provider unavailable (${err.provider}). Please try again shortly.`
         : 'Sorry, something went wrong processing your request.';
@@ -405,18 +484,321 @@ export class GenieAgentService {
 
   private buildToolDefinitions() {
     return [
-      { name: 'search_restaurants', description: 'Search restaurants by city, cuisine, dietary preference, budget, rating, and ETA. Set vegOnly when the user asks for vegetarian food.', parameters: { type: 'object', properties: { city: { type: 'string' }, cuisine: { type: 'string' }, vegOnly: { type: 'boolean', description: 'Set true when the user asks for vegetarian restaurants or food.' }, maxBudget: { type: 'number' }, minRating: { type: 'number' }, maxEta: { type: 'number' }, spiceLevel: { type: 'number' }, limit: { type: 'number' } } } },
+      { name: 'search_restaurants', description: 'Search restaurants by city, cuisine, dish phrase, dietary preference, budget, rating, and ETA. Set vegOnly when the user asks for vegetarian food.', parameters: { type: 'object', properties: { city: { type: 'string' }, cuisine: { type: 'string' }, q: { type: 'string' }, vegOnly: { type: 'boolean', description: 'Set true when the user asks for vegetarian restaurants or food.' }, maxBudget: { type: 'number' }, minRating: { type: 'number' }, maxEta: { type: 'number' }, spiceLevel: { type: 'number' }, limit: { type: 'number' } } } },
       { name: 'get_menu', description: 'Search a restaurant menu by dish name when the user asks for a particular dish; omit q to browse the menu. Dietary and allergen restrictions are enforced.', parameters: { type: 'object', properties: { restaurantId: { type: 'string' }, q: { type: 'string', description: 'Dish name or search phrase to find relevant menu items.' }, category: { type: 'string' }, maxPrice: { type: 'number' } }, required: ['restaurantId'] } },
       { name: 'add_to_cart', description: 'Add dish to cart', parameters: { type: 'object', properties: { dishId: { type: 'string' }, quantity: { type: 'number' }, customizations: { type: 'object' } }, required: ['dishId', 'quantity'] } },
       { name: 'view_cart', description: 'View current cart', parameters: { type: 'object', properties: {} } },
       { name: 'preview_order', description: 'Generate preview confirmation for current cart (does not place order)', parameters: { type: 'object', properties: { deliveryAddress: { type: 'object' }, specialInstructions: { type: 'string' } } } },
-      { name: 'place_order', description: 'Place order using confirmationId (requires explicit user confirmation)', parameters: { type: 'object', properties: { confirmationId: { type: 'string' }, idempotencyKey: { type: 'string' } }, required: ['confirmationId', 'idempotencyKey'] } },
-      { name: 'track_order', description: 'Track order status', parameters: { type: 'object', properties: { orderId: { type: 'string' } }, required: ['orderId'] } },
+      { name: 'place_order', description: 'Place order using confirmationId (requires explicit user confirmation)', parameters: { type: 'object', properties: { confirmationId: { type: 'string' }, idempotencyKey: { type: 'string' }, explicitHighValueConfirmation: { type: 'boolean' } }, required: ['confirmationId', 'idempotencyKey'] } },
+      { name: 'track_order', description: 'Track the latest order or a specific order status', parameters: { type: 'object', properties: { orderId: { type: 'string' }, latest: { type: 'boolean' } } } },
+      { name: 'cancel_order', description: 'Cancel an order if it is still cancellable', parameters: { type: 'object', properties: { orderId: { type: 'string' }, reason: { type: 'string' } }, required: ['orderId', 'reason'] } },
     ];
   }
 
   private formatOrderPlaced(result: Record<string, unknown>): string {
     return `Your order ${result.orderNumber} has been placed. Total ₹${result.total}. Estimated delivery: ${result.estimatedDeliveryTime ?? 'being calculated'}. You can track it anytime.`;
+  }
+
+  private shouldUseDeterministicSearch(intent: ParsedIntent, message: string): boolean {
+    if (intent.wantsToAddToCart || intent.wantsToTrack || intent.wantsToConfirm || intent.wantsToCancel) return false;
+    if (intent.ambiguity.length > 0) return false;
+    if (intent.cuisines.length > 0 || intent.maxBudgetRupees !== undefined || intent.maxEtaMinutes !== undefined || intent.spiceLevel !== undefined) {
+      return true;
+    }
+    return /\b(prawn|chicken|paneer|egg|vegetarian|jain|dessert|dinner|food|healthy|spicy)\b/i.test(message);
+  }
+
+  private isMakeItTwo(message: string): boolean {
+    return /^make it\s+(?:one|two|three|four|five|\d+)$/i.test(message.trim());
+  }
+
+  private async handleMakeItTwo(
+    userId: string,
+    conversationId: string,
+    desiredQuantity: number,
+    onToolTrace?: (trace: ToolTrace, status: 'running' | 'completed' | 'failed', index: number) => void,
+  ): Promise<GenieTurnResult> {
+    const toolTraces: ToolTrace[] = [];
+    const toolResults: GenieTurnResult['toolResults'] = [];
+    const view = await this.executeFollowUpCall(
+      userId,
+      conversationId,
+      { name: 'view_cart', args: {} },
+      toolTraces.length,
+      onToolTrace,
+    );
+    toolTraces.push(...view.traces);
+    const viewResult = view.results[0];
+    if (!viewResult?.ok) {
+      const reply = 'I could not read your current cart. Please try again.';
+      await this.conversationService.setState(conversationId, userId, 'ERROR');
+      return { conversationId, reply, state: 'ERROR', toolTraces, toolResults };
+    }
+    toolResults.push({ tool: 'view_cart', ok: true, result: viewResult.result });
+    const items = Array.isArray(viewResult.result?.items)
+      ? viewResult.result.items.filter((item): item is Record<string, unknown> =>
+        typeof item === 'object' && item !== null && !Array.isArray(item))
+      : [];
+    if (items.length !== 1) {
+      const reply = items.length === 0
+        ? 'Your cart is empty. Which dish would you like to add?'
+        : 'Which cart item should I change?';
+      await this.conversationService.setState(conversationId, userId, 'NEEDS_CLARIFICATION');
+      return { conversationId, reply, state: 'NEEDS_CLARIFICATION', toolTraces, toolResults };
+    }
+    const item = items[0];
+    const currentQuantity = typeof item.quantity === 'number' ? item.quantity : 0;
+    const difference = desiredQuantity - currentQuantity;
+    if (difference <= 0) {
+      const reply = `Your cart already has ${currentQuantity} of ${this.displayToolText(item.name)}.`;
+      await this.conversationService.setState(conversationId, userId, 'CART_MODIFICATION');
+      return { conversationId, reply, state: 'CART_MODIFICATION', toolTraces, toolResults };
+    }
+    const dishId = this.displayToolText(item.dishId);
+    if (!dishId) {
+      const reply = 'I could not identify that cart item safely. Please try again.';
+      await this.conversationService.setState(conversationId, userId, 'ERROR');
+      return { conversationId, reply, state: 'ERROR', toolTraces, toolResults };
+    }
+    const add = await this.executeFollowUpCall(
+      userId,
+      conversationId,
+      { name: 'add_to_cart', args: { dishId, quantity: difference } },
+      toolTraces.length,
+      onToolTrace,
+    );
+    toolTraces.push(...add.traces);
+    const addResult = add.results[0];
+    if (!addResult?.ok) {
+      const reply = `I couldn't update your cart: ${addResult?.errorMessage ?? 'Please try again.'}`;
+      await this.conversationService.setState(conversationId, userId, 'ERROR');
+      return { conversationId, reply, state: 'ERROR', toolTraces, toolResults };
+    }
+    toolResults.push({ tool: 'add_to_cart', ok: true, result: addResult.result });
+    const reply = `Updated your cart to ${desiredQuantity} × ${this.displayToolText(item.name)}.`;
+    await this.conversationService.setState(conversationId, userId, 'CART_MODIFICATION');
+    return { conversationId, reply, state: 'CART_MODIFICATION', toolTraces, toolResults };
+  }
+
+  private async handleDeterministicSearch(
+    userId: string,
+    conversationId: string,
+    message: string,
+    intent: ParsedIntent,
+    user: { city?: string; dietaryPreference?: string; allergens?: string[]; defaultBudget?: number },
+    onToolTrace?: (trace: ToolTrace, status: 'running' | 'completed' | 'failed', index: number) => void,
+  ): Promise<GenieTurnResult> {
+    const quantity = intent.quantity ?? 1;
+    const budgetRupees = intent.maxBudgetRupees ?? (user.defaultBudget !== undefined ? user.defaultBudget / 100 : undefined);
+    if (quantity * (budgetRupees ?? 0) > 2000) {
+      const reply = 'This request exceeds ₹2,000. Please confirm again before I continue.';
+      await this.conversationService.setState(conversationId, userId, 'NEEDS_CLARIFICATION');
+      return { conversationId, reply, state: 'NEEDS_CLARIFICATION', toolTraces: [], toolResults: [] };
+    }
+
+    const toolTraces: ToolTrace[] = [];
+    const toolResults: GenieTurnResult['toolResults'] = [];
+    const dishQuery = this.dishQueryForIntent(message);
+    const searchArgs: Record<string, unknown> = {
+      city: user.city,
+      limit: 3,
+      ...(dishQuery ? { q: dishQuery } : {}),
+      ...(!dishQuery && intent.cuisines[0] ? { cuisine: intent.cuisines[0] } : {}),
+      ...(intent.maxBudgetRupees ? { maxBudget: intent.maxBudgetRupees } : {}),
+      ...(intent.maxEtaMinutes ? { maxEta: intent.maxEtaMinutes } : {}),
+      ...(intent.spiceLevel ? { spiceLevel: intent.spiceLevel } : {}),
+      ...(user.dietaryPreference === 'veg' || user.dietaryPreference === 'jain' ? { vegOnly: true } : {}),
+    };
+    const search = await this.executeFollowUpCall(
+      userId,
+      conversationId,
+      { name: 'search_restaurants', args: searchArgs },
+      toolTraces.length,
+      onToolTrace,
+    );
+    toolTraces.push(...search.traces);
+    let searchResult = search.results[0];
+    let candidates = searchResult?.ok
+      ? this.restaurantCandidatesFromSearchResults(
+        [{ name: 'search_restaurants', args: searchArgs }],
+        search.results,
+      ).restaurants.slice(0, 3)
+      : [];
+    if (searchResult?.ok && candidates.length === 0 && user.city) {
+      const fallbackArgs = { ...searchArgs };
+      delete fallbackArgs.city;
+      const retry = await this.executeFollowUpCall(
+        userId,
+        conversationId,
+        { name: 'search_restaurants', args: fallbackArgs },
+        toolTraces.length,
+        onToolTrace,
+      );
+      toolTraces.push(...retry.traces);
+      searchResult = retry.results[0];
+      candidates = searchResult?.ok
+        ? this.restaurantCandidatesFromSearchResults(
+          [{ name: 'search_restaurants', args: fallbackArgs }],
+          retry.results,
+        ).restaurants.slice(0, 3)
+        : [];
+    }
+    if (!searchResult?.ok) {
+      const reply = `I couldn't search restaurants: ${searchResult?.errorMessage ?? 'Please try again.'}`;
+      await this.conversationService.setState(conversationId, userId, 'ERROR');
+      return { conversationId, reply, state: 'ERROR', toolTraces, toolResults };
+    }
+    toolResults.push({ tool: 'search_restaurants', ok: true, result: searchResult.result });
+
+    if (candidates.length === 0) {
+      const reply = "I couldn't find a restaurant matching your profile and constraints. Try another city or broaden the request.";
+      await this.conversationService.setState(conversationId, userId, 'NEEDS_CLARIFICATION');
+      return { conversationId, reply, state: 'NEEDS_CLARIFICATION', toolTraces, toolResults };
+    }
+
+    const menuCalls = candidates.map((restaurant) => ({
+      name: 'get_menu',
+      args: {
+        restaurantId: restaurant.id,
+        ...(dishQuery ? { q: dishQuery } : {}),
+        ...(intent.maxBudgetRupees ? { maxPrice: Math.floor(intent.maxBudgetRupees * 0.85) } : {}),
+        limit: 10,
+      },
+    }));
+    const menuExecution = await this.toolExecutor.executeForTurn(
+      userId,
+      menuCalls,
+      { explicitUserConfirmation: false },
+      onToolTrace
+        ? (trace, status, index) => onToolTrace(trace, status, toolTraces.length + index)
+        : undefined,
+    );
+    toolTraces.push(...menuExecution.traces);
+    for (const trace of menuExecution.traces) {
+      this.events.emitToUser(userId, 'agent.tool.completed', {
+        tool: trace.tool,
+        success: trace.success === true,
+        latencyMs: trace.latencyMs,
+      });
+    }
+    menuExecution.results.forEach((result, index) => {
+      if (result.ok) toolResults.push({ tool: 'get_menu', ok: true, result: result.result });
+      else toolResults.push({ tool: 'get_menu', ok: false });
+    });
+
+    let selected: MenuDishCandidate | undefined;
+    for (let index = 0; index < menuExecution.results.length; index += 1) {
+      const result = menuExecution.results[index];
+      if (!result?.ok) continue;
+      const candidatesForMenu = dishQuery
+        ? this.menuDishCandidates(result.result ?? {}, candidates[index], dishQuery, true)
+        : [];
+      selected = candidatesForMenu[0] ?? this.firstAvailableDish(result.result ?? {}, candidates[index]);
+      if (selected) break;
+    }
+
+    if (!selected) {
+      const reply = "I couldn't find a safe available dish for those preferences. I haven't changed your cart.";
+      await this.conversationService.setState(conversationId, userId, 'NEEDS_CLARIFICATION');
+      return { conversationId, reply, state: 'NEEDS_CLARIFICATION', toolTraces, toolResults };
+    }
+
+    const add = await this.executeFollowUpCall(
+      userId,
+      conversationId,
+      { name: 'add_to_cart', args: { dishId: selected.dishId, quantity } },
+      toolTraces.length,
+      onToolTrace,
+    );
+    toolTraces.push(...add.traces);
+    const addResult = add.results[0];
+    if (!addResult?.ok) {
+      const reply = `I couldn't add that dish: ${addResult?.errorMessage ?? 'Please try again.'}`;
+      await this.conversationService.setState(conversationId, userId, 'ERROR');
+      return { conversationId, reply, state: 'ERROR', toolTraces, toolResults };
+    }
+    toolResults.push({ tool: 'add_to_cart', ok: true, result: addResult.result });
+
+    const view = await this.executeFollowUpCall(
+      userId,
+      conversationId,
+      { name: 'view_cart', args: {} },
+      toolTraces.length,
+      onToolTrace,
+    );
+    toolTraces.push(...view.traces);
+    const viewResult = view.results[0];
+    if (viewResult?.ok) toolResults.push({ tool: 'view_cart', ok: true, result: viewResult.result });
+
+    const preview = await this.executeFollowUpCall(
+      userId,
+      conversationId,
+      { name: 'preview_order', args: {} },
+      toolTraces.length,
+      onToolTrace,
+    );
+    toolTraces.push(...preview.traces);
+    const previewResult = preview.results[0];
+    if (!previewResult?.ok) {
+      const reply = `I found a safe dish, but couldn't preview the order: ${previewResult?.errorMessage ?? 'Please try again.'}`;
+      await this.conversationService.setState(conversationId, userId, 'ERROR');
+      return { conversationId, reply, state: 'ERROR', toolTraces, toolResults };
+    }
+    toolResults.push({ tool: 'preview_order', ok: true, result: previewResult.result });
+    const confirmation = previewResult.result as {
+      confirmationId?: string;
+      cartSummary?: { cartVersion?: number };
+      highValueNotice?: string;
+    };
+    if (confirmation.confirmationId) {
+      this.pendingConfirmations.set(conversationId, {
+        confirmationId: confirmation.confirmationId,
+        cartVersion: confirmation.cartSummary?.cartVersion ?? 0,
+        requiresHighValueConfirmation: Boolean(confirmation.highValueNotice),
+      });
+    }
+    const pricing = typeof previewResult.result?.pricing === 'object' && previewResult.result.pricing !== null
+      ? previewResult.result.pricing as Record<string, unknown>
+      : {};
+    const total = typeof pricing.total === 'number' ? ` for ₹${pricing.total.toFixed(2)}` : '';
+    const requestedAllergen = user.allergens?.find((allergen) => message.toLowerCase().includes(allergen.toLowerCase()));
+    const alternative = requestedAllergen ? 'I found a safe alternative. ' : '';
+    const reply = `${alternative}I found ${selected.dishName} at ${selected.restaurantName}${total}. Review the preview and reply "yes" to place the order.`;
+    await this.conversationService.setState(conversationId, userId, 'PREVIEW_READY');
+    return { conversationId, reply, state: 'PREVIEW_READY', toolTraces, toolResults };
+  }
+
+  private dishQueryForIntent(message: string): string | undefined {
+    const text = message.toLowerCase();
+    if (text.includes('chicken biryani')) return 'chicken biryani';
+    if (text.includes('paneer')) return 'paneer';
+    if (text.includes('prawn')) return 'prawn';
+    if (text.includes('egg fried rice')) return 'egg fried rice';
+    if (text.includes('dessert')) return undefined;
+    if (text.includes('jain')) return undefined;
+    if (text.includes('chinese')) return undefined;
+    return undefined;
+  }
+
+  private firstAvailableDish(
+    result: Record<string, unknown>,
+    fallbackRestaurant: { id: string; name: string },
+  ): MenuDishCandidate | undefined {
+    const dishes = Array.isArray(result.dishes)
+      ? result.dishes.filter((dish): dish is Record<string, unknown> =>
+        typeof dish === 'object' && dish !== null && !Array.isArray(dish))
+      : [];
+    const dish = dishes.find((item) => item.isAvailable !== false);
+    if (!dish) return undefined;
+    const id = this.displayToolText(dish.id);
+    if (!id) return undefined;
+    return {
+      restaurantId: fallbackRestaurant.id,
+      restaurantName: fallbackRestaurant.name,
+      dishId: id,
+      dishName: this.displayToolText(dish.name) || 'Menu item',
+      ...(typeof dish.price === 'number' ? { price: dish.price } : {}),
+    };
   }
 
   private async executeFollowUpCall(

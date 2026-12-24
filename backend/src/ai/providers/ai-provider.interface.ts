@@ -18,6 +18,7 @@ export interface AiCompletionRequest {
   temperature?: number;
   timeoutMs?: number;
   signal?: AbortSignal;
+  toolChoice?: 'auto' | 'required';
 }
 
 export interface ToolCallRequest {

@@ -21,6 +21,7 @@ import { RateLimiterService } from '../common/guards/rate-limiter.service';
 type McpToolHandler = (args: Record<string, unknown>, userId: string) => Promise<Record<string, unknown>>;
 
 const DIETS = ['veg', 'jain', 'eggetarian', 'nonveg'] as const;
+const TOOL_OUTPUT_SCHEMA = z.object({}).passthrough();
 
 @Injectable()
 export class McpToolRegistryService {
@@ -89,7 +90,7 @@ export class McpToolRegistryService {
     // SDK's registerTool has deeply generic types; cast keeps our uniform handler shape.
     const register = server.registerTool.bind(server) as unknown as (
       name: string,
-      opts: { title?: string; description?: string; inputSchema?: Record<string, unknown> },
+      opts: { title?: string; description?: string; inputSchema?: Record<string, unknown>; outputSchema?: Record<string, unknown> },
       handler: (args: Record<string, unknown>) => Promise<CallToolResult>,
     ) => void;
 
@@ -102,6 +103,7 @@ export class McpToolRegistryService {
         inputSchema: {
           city: z.string().optional(),
           cuisine: z.string().optional(),
+          q: z.string().trim().min(1).max(100).optional().describe('Restaurant or dish search phrase'),
           maxBudget: z.number().int().positive().optional().describe('Max budget in rupees per order'),
           vegOnly: z.boolean().optional().describe('Set true when the user asks for vegetarian restaurants or food'),
           minRating: z.number().min(0).max(5).optional(),
@@ -112,6 +114,7 @@ export class McpToolRegistryService {
           deliveryLat: z.number().min(-90).max(90).optional(),
           deliveryLng: z.number().min(-180).max(180).optional(),
         },
+        outputSchema: TOOL_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
       },
       run('search_restaurants', async (args) => this.searchRestaurants(args, userId)),
     );
@@ -132,6 +135,7 @@ export class McpToolRegistryService {
           deliveryLat: z.number().min(-90).max(90).optional(),
           deliveryLng: z.number().min(-180).max(180).optional(),
         },
+        outputSchema: TOOL_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
       },
       run('get_menu', async (args) => this.getMenu(args, userId)),
     );
@@ -147,6 +151,7 @@ export class McpToolRegistryService {
           quantity: z.number().int().min(1).max(10),
           customizations: z.record(z.string()).optional(),
         },
+        outputSchema: TOOL_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
       },
       run('add_to_cart', async (args) => this.addToCart(args, userId)),
     );
@@ -158,6 +163,7 @@ export class McpToolRegistryService {
         title: 'View cart',
         description: 'View your current cart with itemized pricing and dietary validation summary.',
         inputSchema: {},
+        outputSchema: TOOL_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
       },
       run('view_cart', async (_args) => this.viewCart(userId)),
     );
@@ -172,6 +178,7 @@ export class McpToolRegistryService {
           deliveryAddress: z.record(z.string()).optional(),
           specialInstructions: z.string().max(500).optional(),
         },
+        outputSchema: TOOL_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
       },
       run('preview_order', async (args) => this.previewOrder(args, userId)),
     );
@@ -187,6 +194,7 @@ export class McpToolRegistryService {
           idempotencyKey: z.string().min(8).max(128),
           explicitHighValueConfirmation: z.boolean().optional(),
         },
+        outputSchema: TOOL_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
       },
       run('place_order', async (args) => this.placeOrder(args, userId)),
     );
@@ -198,8 +206,10 @@ export class McpToolRegistryService {
         title: 'Track order',
         description: 'Track an order status and history by order ID.',
         inputSchema: {
-          orderId: z.string().min(1),
+          orderId: z.string().min(1).optional(),
+          latest: z.boolean().optional(),
         },
+        outputSchema: TOOL_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
       },
       run('track_order', async (args) => this.trackOrder(args, userId)),
     );
@@ -214,6 +224,7 @@ export class McpToolRegistryService {
           orderId: z.string().min(1),
           reason: z.string().min(3).max(500),
         },
+        outputSchema: TOOL_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
       },
       run('cancel_order', async (args) => this.cancelOrder(args, userId)),
     );
@@ -247,6 +258,7 @@ export class McpToolRegistryService {
       {
         city: args.city as string | undefined,
         cuisine: vegetarianCuisine ? undefined : requestedCuisine,
+        q: args.q as string | undefined,
         vegOnly: args.vegOnly === true || vegetarianCuisine,
         minRating: args.minRating as number | undefined,
         maxSpiceLevel: args.spiceLevel as number | undefined,
@@ -290,14 +302,18 @@ export class McpToolRegistryService {
       deliveryLocation = { type: 'Point', coordinates: [deliveryLng, deliveryLat] };
     }
     const restaurant = await this.restaurantsService.getById(args.restaurantId as string, deliveryLocation);
-    const dishes = await this.restaurantsRepository.findDishesForRestaurant(args.restaurantId as string, {
+    const page = (args.page as number | undefined) ?? 1;
+    const limit = Math.min((args.limit as number | undefined) ?? 10, 50);
+    const menu = await this.restaurantsRepository.findDishesPageForRestaurant(args.restaurantId as string, {
       q: args.q as string | undefined,
       category: args.category as string | undefined,
       maxPrice: args.maxPrice !== undefined ? Number(args.maxPrice) * 100 : undefined,
+      dietaryPreference: profile.dietaryPreference,
+      allergens: profile.allergens,
+      page,
+      limit,
     });
-    const safe = await this.restaurantsRepository.filterDishesForProfile(dishes, profile);
-    const page = (args.page as number | undefined) ?? 1;
-    const limit = Math.min((args.limit as number | undefined) ?? 20, 50);
+    const safe = menu.items;
     return {
       restaurant: {
         id: restaurant.id,
@@ -310,7 +326,7 @@ export class McpToolRegistryService {
         deliveryFee: this.toRupees(restaurant.deliveryFee),
         minimumOrderAmount: this.toRupees(restaurant.minimumOrderAmount),
       },
-      dishes: safe.slice((page - 1) * limit, page * limit).map((d) => ({
+      dishes: safe.map((d) => ({
         id: String(d._id),
         name: this.injectionGuard.fenceUntrusted(d.name),
         description: this.injectionGuard.fenceUntrusted(d.description),
@@ -327,8 +343,8 @@ export class McpToolRegistryService {
         isAvailable: d.isAvailable,
         category: d.category,
       })),
-      totalDishes: safe.length,
-      filteredOutByProfile: dishes.length - safe.length,
+      totalDishes: menu.total,
+      filteredOutByProfile: 0,
       page,
       limit,
     };
@@ -457,7 +473,15 @@ export class McpToolRegistryService {
   }
 
   private async trackOrder(args: Record<string, unknown>, userId: string): Promise<Record<string, unknown>> {
-    return this.ordersService.getTracking(userId, args.orderId as string);
+    let orderId = typeof args.orderId === 'string' ? args.orderId : '';
+    if (!orderId && args.latest !== false) {
+      const latest = await this.ordersService.listOrders(userId, 1, 1);
+      orderId = latest.items[0] ? String(latest.items[0]._id) : '';
+    }
+    if (!orderId) {
+      throw new AppException('ORDER_NOT_FOUND', 'No previous order was found.', 404);
+    }
+    return this.ordersService.getTracking(userId, orderId);
   }
 
   private async cancelOrder(args: Record<string, unknown>, userId: string): Promise<Record<string, unknown>> {

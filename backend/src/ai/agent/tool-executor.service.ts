@@ -43,25 +43,21 @@ export class ToolExecutorService {
     policyCtx: { explicitUserConfirmation: boolean; confirmedCartVersion?: number; currentCartVersion?: number },
     onTrace?: (trace: ToolTrace, status: 'running' | 'completed' | 'failed', index: number) => void,
   ): Promise<{ results: ToolExecutionResult[]; traces: ToolTrace[] }> {
-    const traces: ToolTrace[] = [];
-    const results: ToolExecutionResult[] = [];
-    for (const call of calls) {
-      if (traces.length >= MAX_TOOL_CALLS_PER_TURN) {
-        results.push({ ok: false, errorCode: 'TOOL_POLICY_VIOLATION', errorMessage: 'Max tool calls per turn exceeded' });
-        break;
-      }
+    const boundedCalls = calls.slice(0, MAX_TOOL_CALLS_PER_TURN);
+    const executions = await Promise.all(boundedCalls.map(async (call, index) => {
       const trace: ToolTrace = { tool: call.name as ToolName, args: call.args, startedAt: Date.now() };
-      onTrace?.(trace, 'running', traces.length);
+      onTrace?.(trace, 'running', index);
       try {
         this.toolPolicy.assertAgentToolAllowed(call.name as ToolName, policyCtx);
       } catch (err) {
         trace.success = false;
         trace.error = err instanceof Error ? err.message : 'policy denied';
         trace.latencyMs = Date.now() - trace.startedAt;
-        traces.push(trace);
-        onTrace?.(trace, 'failed', traces.length - 1);
-        results.push({ ok: false, errorCode: 'TOOL_POLICY_VIOLATION', errorMessage: trace.error });
-        continue;
+        onTrace?.(trace, 'failed', index);
+        return {
+          trace,
+          result: { ok: false, errorCode: 'TOOL_POLICY_VIOLATION', errorMessage: trace.error } as ToolExecutionResult,
+        };
       }
 
       const controller = new AbortController();
@@ -76,23 +72,30 @@ export class ToolExecutorService {
         ]);
         trace.success = true;
         trace.latencyMs = Date.now() - trace.startedAt;
-        traces.push(trace);
-        onTrace?.(trace, 'completed', traces.length - 1);
-        results.push({ ok: true, result });
+        onTrace?.(trace, 'completed', index);
+        return { trace, result: { ok: true, result } as ToolExecutionResult };
       } catch (err) {
         trace.success = false;
         trace.error = err instanceof Error ? err.message : 'unknown';
         trace.latencyMs = Date.now() - trace.startedAt;
-        traces.push(trace);
-        onTrace?.(trace, 'failed', traces.length - 1);
-        results.push({
-          ok: false,
-          errorCode: (err as { code?: string }).code ?? 'TOOL_EXECUTION_ERROR',
-          errorMessage: trace.error,
-        });
+        onTrace?.(trace, 'failed', index);
+        return {
+          trace,
+          result: {
+            ok: false,
+            errorCode: (err as { code?: string }).code ?? 'TOOL_EXECUTION_ERROR',
+            errorMessage: trace.error,
+          } as ToolExecutionResult,
+        };
       } finally {
         clearTimeout(timeout);
       }
+    }));
+    const traces = executions.map((execution) => execution.trace);
+    const results = executions.map((execution) => execution.result);
+    if (calls.length > MAX_TOOL_CALLS_PER_TURN) {
+      results.push({ ok: false, errorCode: 'TOOL_POLICY_VIOLATION', errorMessage: 'Max tool calls per turn exceeded' });
+      traces.push({ tool: 'search_restaurants', args: {}, startedAt: Date.now(), success: false, error: 'Max tool calls per turn exceeded' });
     }
     return { results, traces };
   }

@@ -48,6 +48,7 @@ export class GroqProvider implements AiProvider {
             type: 'function',
             function: { name: t.name, description: t.description, parameters: t.parameters },
           })),
+          tool_choice: request.toolChoice,
           max_tokens: request.maxTokens ?? 2048,
           temperature: request.temperature ?? 0.3,
         }),
