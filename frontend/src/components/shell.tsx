@@ -16,6 +16,9 @@ const nav = [
   { label: "My orders", href: "/orders", Icon: Clock3 },
 ];
 
+const authRequiredPrefixes = ["/genie", "/cart", "/checkout", "/orders", "/favorites", "/profile", "/settings", "/onboarding"];
+const requiresAuth = (path: string) => authRequiredPrefixes.some(prefix => path === prefix || path.startsWith(`${prefix}/`));
+
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
@@ -32,7 +35,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       const owner = session.owner;
       const cityKey = owner ? `twiggy_delivery_city_${owner}` : null;
       setDeliveryCity(cityKey ? sessionStorage.getItem(cityKey) ?? "" : "");
-      if (!session.access) { syncUser(null); clearCart(); setCount(0); if (/^\/(genie|restaurants|search|cart|checkout|orders|favorites|profile|settings|onboarding)(\/|$)/.test(path)) router.replace(`/login?next=${encodeURIComponent(path)}`); return; }
+      if (!session.access) { syncUser(null); clearCart(); setCount(0); if (requiresAuth(path)) router.replace(`/login?next=${encodeURIComponent(path)}`); return; }
       try {
         const me = await api<User>("/api/auth/me");
         syncUser(me);
@@ -52,7 +55,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
           setDeliveryCity("");
           session.clear();
           syncUser(null);
-          if (/^\/(genie|restaurants|search|cart|checkout|orders|favorites|profile|settings|onboarding)(\/|$)/.test(path)) router.replace(`/login?next=${encodeURIComponent(path)}`);
+          if (requiresAuth(path)) router.replace(`/login?next=${encodeURIComponent(path)}`);
         } else {
           console.error("Failed to refresh the authenticated shell.", error);
         }

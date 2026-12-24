@@ -90,7 +90,7 @@ export class RestaurantsService {
   async getMenu(
     id: string,
     filters: RestaurantSearchFilters & { category?: string },
-    profile: { dietaryPreference?: string; allergens?: string[] },
+    profile: { dietaryPreference?: string; allergens?: string[] } = {},
   ) {
     const page = filters.page ?? 1;
     const limit = Math.min(filters.limit ?? 20, 50);
@@ -115,7 +115,7 @@ export class RestaurantsService {
     });
   }
 
-  async getMenuCategories(id: string, profile: { dietaryPreference?: string; allergens?: string[] }): Promise<string[]> {
+  async getMenuCategories(id: string, profile: { dietaryPreference?: string; allergens?: string[] } = {}): Promise<string[]> {
     const profileKey = { dietaryPreference: profile.dietaryPreference, allergens: [...(profile.allergens ?? [])].sort() };
     return this.cached('menu-categories', { id, profile: profileKey }, 60_000, () =>
       this.repository.findDishCategoriesForRestaurant(id, profile),

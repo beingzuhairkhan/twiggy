@@ -2,12 +2,12 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
 import { toast } from "sonner";
-import { api, money, type Cart, type Dish, type Restaurant } from "@/lib/api";
+import { ApiError, api, money, session, type Cart, type Dish, type Restaurant } from "@/lib/api";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { FavoriteButton } from "@/components/favorite-button";
 import { PageTitle, Spinner } from "@/components/shell";
@@ -17,6 +17,7 @@ const PAGE_SIZE = 30;
 
 export default function RestaurantDetail() {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const { id } = useParams<{ id: string }>();
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
@@ -40,7 +41,9 @@ export default function RestaurantDetail() {
 
   const filtered = dishes;
   const openDish = (dish: Dish) => { setQuantity(1); setSpice(""); setInstructions(""); setSelected(dish); };
+  const promptLogin = () => router.push(`/login?next=${encodeURIComponent(`/restaurants/${id}`)}`);
   const add = async (dish: Dish, count = 1) => {
+    if (!session.access) { promptLogin(); return; }
     setAdding(true);
     try {
       await api<Cart>("/api/cart/items", { method: "POST", body: JSON.stringify({ dishId: dish._id, quantity: count, customizations: { ...(spice ? { spice } : {}), ...(instructions.trim() ? { instructions: instructions.trim().slice(0, 160) } : {}) } }) });
@@ -49,6 +52,11 @@ export default function RestaurantDetail() {
       toast.success(`${count} × ${dish.name} added to your cart.`);
       setSelected(null);
     } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) {
+        session.clear();
+        promptLogin();
+        return;
+      }
       toast.error(cause instanceof Error ? cause.message : "Could not add this dish.");
     }
     finally { setAdding(false); }

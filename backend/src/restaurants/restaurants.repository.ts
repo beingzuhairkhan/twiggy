@@ -127,7 +127,7 @@ export class RestaurantsRepository {
     let restaurantQuery = this.restaurantModel
       .find(query)
       .select('name description cuisine city address rating isOpen openingHours deliveryFee minimumOrderAmount averagePreparationTime location deliveryRadius')
-      .sort(sort);
+      .sort({ ...sort, _id: 1 });
     if (options.paginate !== false) {
       restaurantQuery = restaurantQuery.skip(offset).limit(limit);
     }
