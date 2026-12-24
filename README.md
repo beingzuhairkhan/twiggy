@@ -107,8 +107,20 @@ The previous “7 confirmation bypasses” count was a measurement bug: a single
 - Genie asks when the request is underspecified or needs confirmation; it searches/adds only on an explicit request, and the server enforces the final guardrails.
 - One eval failure is intent-05, which expects a second confirmation for a high-value cart. The current fresh run still fails that expectation; it is documented as a failure rather than presented as a pass.
 
-## AI usage log
+## AI Usage Log
 
-Genie tool selection and general conversation use the configured provider fallback: Groq (`GROQ_API_KEY`, default model `llama-3.3-70b-versatile`) and Gemini (`GEMINI_API_KEY`, default model `gemini-3.5-flash-lite`). Deterministic intent parsing, menu selection, cart writes, dietary/allergen/budget checks, confirmation validation, and order transitions are handled by backend code.
+Ye project AI ki madad se banaya gaya hai. Project banane me AI ka use:
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for the data flow and core trade-offs.
+| Kaam | AI use hua? | Kaise |
+|---|---|---|
+| Planning / architecture sochna | Haan | AI se discuss karke design final kiya. |
+| Backend code (NestJS, MCP tools, guardrails) | Haan, zyada | AI ne code likhne me madad ki; maine review karke chalaya aur test kiya. |
+| Frontend UI (Next.js pages, Genie chat) | Haan, zyada | AI ne UI banane me madad ki; maine dekh kar sudhar karwaye. |
+| Bug fix aur testing | Haan | AI se tests aur live checks karwaye; failures pehchaan kar fixes karwaye. |
+| Dataset samajhna, eval script | Haan | AI ki madad se. |
+| Deploy (Render), env set karna, live check | Nahi | Maine khud kiya. |
+| Final faisla kya rakhna hai, kya hatana hai | Nahi | Maine khud liya. |
+
+Tools used: Cursor and OpenAI Codex in ChatGPT for planning, prompts, code, and review. Claude/Copilot ka use is project ke liye verify nahi hai, isliye unhe listed tools me include nahi kiya.
+
+Andaz se code ka bada hissa AI ne likhne me madad ki. Maine review kiya, backend tests aur live checks chalaye, aur failures/partial results ko docs me waise hi rakha.
