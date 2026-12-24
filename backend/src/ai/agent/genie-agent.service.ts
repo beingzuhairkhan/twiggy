@@ -1187,25 +1187,6 @@ export class GenieAgentService {
         search.results,
       ).restaurants.slice(0, 3)
       : [];
-    if (searchResult?.ok && candidates.length === 0 && user.city) {
-      const fallbackArgs = { ...searchArgs };
-      delete fallbackArgs.city;
-      const retry = await this.executeFollowUpCall(
-        userId,
-        conversationId,
-        { name: 'search_restaurants', args: fallbackArgs },
-        toolTraces.length,
-        onToolTrace,
-      );
-      toolTraces.push(...retry.traces);
-      searchResult = retry.results[0];
-      candidates = searchResult?.ok
-        ? this.restaurantCandidatesFromSearchResults(
-          [{ name: 'search_restaurants', args: fallbackArgs }],
-          retry.results,
-        ).restaurants.slice(0, 3)
-        : [];
-    }
     if (!searchResult?.ok) {
       const reply = `I couldn't search restaurants: ${searchResult?.errorMessage ?? 'Please try again.'}`;
       await this.conversationService.setState(conversationId, userId, 'ERROR');
