@@ -1,74 +1,63 @@
 # Twiggy Genie
 
-Twiggy Genie is an AI-powered food ordering application with a NestJS backend and a Next.js frontend.
+AI-assisted food discovery and ordering. The backend is NestJS with MongoDB and Redis; the customer app is Next.js.
 
-## Live services
+## Live and demo
 
-- Backend API: https://twiggy-awvb.onrender.com
-- MCP endpoint: `https://twiggy-awvb.onrender.com/mcp`
-- The repository does not include a live frontend URL. Set `NEXT_PUBLIC_API_URL` in the frontend deployment to the backend origin above.
+- Backend: https://twiggy-awvb.onrender.com
+- MCP: `https://twiggy-awvb.onrender.com/mcp`
+- No deployed frontend URL is configured in this repository.
+- Demo login: `zuhairkhan5134@gmail.com` / `123456789`
 
-### Get an evaluation token
+## Local setup
 
-The evaluation endpoint creates an isolated user. Request a token with:
+1. Copy `backend/.env.example` to `backend/.env` and fill local MongoDB/Redis and provider settings. The example file is present; it contains variable names and blank key values, not credentials.
+2. From `backend/`, run `npm install`, then `npm run start:dev`.
+3. From `frontend/`, set `NEXT_PUBLIC_API_URL` to the backend origin, run `npm install`, then `npm run dev`.
+
+## Evaluation access and MCP
+
+Ask the deployed backend for an isolated evaluation user (budget is rupees):
 
 ```sh
-curl -X POST https://twiggy-awvb.onrender.com/api/eval/token \
+curl -i -X POST https://twiggy-awvb.onrender.com/api/eval/token \
   -H 'Content-Type: application/json' \
-  -d '{"diet":"veg","allergens":["peanuts"],"city":"Mumbai","budget":50000}'
+  -d '{"diet":"veg","allergens":["peanut"],"city":"mumbai","budget":500}'
 ```
 
-Use the returned `token` as `Authorization: Bearer <token>` for MCP. MCP clients first send `initialize`, then `notifications/initialized`, then `tools/list` or `tools/call` requests to `/mcp`.
+Use the returned token as `Authorization: Bearer <token>`. Send MCP `initialize`, then `notifications/initialized`, then `tools/list` or `tools/call` to `/mcp`. The exact tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`.
 
-**Security:** `EVAL_TOKEN_ENABLED` is `true` in `.env.example` for evaluator convenience. Keep the production value `false` unless you deliberately need evaluation-token creation; enabling it allows public creation of token-only accounts. The live Render instance was observed returning `EVAL_TOKEN_DISABLED` until its environment is changed.
+**Deployment setting:** `EVAL_TOKEN_ENABLED=true` must be set in Render to allow public evaluation-token creation. Keep it disabled when evaluator access is not needed.
 
-The supplied demo account is `zuhairkhan5134@gmail.com` / `123456789`.
+## Feature status
 
-## Run locally
+| Area | Status | Evidence/limit |
+| --- | --- | --- |
+| M1 Auth | PASS | Signup/login/profile and user-scoped data were live-tested. |
+| M2 Commerce | PASS | Search filters, ETA, closed-restaurant block, and order lifecycle were live-tested. |
+| M3 MCP | PASS | Required eight tools were listed and exercised. |
+| M4 Genie | PARTIAL | Discovery/cart flows work; fresh eval is 32/40. |
+| M5 Guardrails | PASS | Diet/allergen/budget checks passed in the fresh eval (zero violations). |
+| M6 Evals | PARTIAL | Fresh 40-intent run is 32/40; see exact report below. |
+| G1 Streaming | PASS | Genie message and tool trace SSE were observed. |
+| G2 Usual order | PASS | Usual item was suggested; “yes” added it and showed preview without placing an order. |
+| G3 Tracking | PASS | User-scoped order status SSE events were observed. |
+| Bonus | PARTIAL | Voice and group order were exercised; weather/time suggestions were not all verified live. |
 
-Start the backend from `backend/`:
+## Fresh evaluation
 
-```bash
-npm install
-npm run start:dev
-```
+Run from `backend/` with `npm run run-evaluations -- 40`. Fresh run: **32/40 (80%)**, 8 failed; dietary violations **0**, allergen violations **0**, budget violations **0**, actual confirmation bypasses **0**, average tool calls **1.75**, average latency **222 ms**, estimated cost **$0**. Run time: `2026-12-24T16:44:28.114Z`. Full per-intent output is in `backend/eval-report.json`.
 
-Start the frontend from `frontend/`:
+The previous “7 confirmation bypasses” count was a measurement bug: a single-turn check treated a missing confirmation phrase/preview as an order bypass even when no order was placed. The evaluator now counts a bypass only when a successful `place_order` occurs without a successful preview or confirmation request. Seven intents still fail the separate one-turn preview/confirmation expectation, and one fails the high-value confirmation expectation; these remain eval failures, not observed unauthorized orders.
 
-```bash
-npm install
-npm run dev
-```
+## Walkthrough answers
 
-Configure backend environment variables and provide the required database and Redis services before starting the application.
+- A `confirmationId` binds the short-lived preview to the cart version and pricing; `place_order` revalidates it to prevent stale or unconfirmed orders.
+- Genie asks when the request is underspecified or needs confirmation; it searches/adds only on an explicit request, and the server enforces the final guardrails.
+- One eval failure is intent-05, which expects a second confirmation for a high-value cart. The current fresh run still fails that expectation; it is documented as a failure rather than presented as a pass.
 
-## MCP + Genie
+## AI usage log
 
-- MCP endpoint: `POST https://twiggy-awvb.onrender.com/mcp` (Streamable HTTP), bearer token in `Authorization`.
-- Create an evaluation user with the live `POST /api/eval/token` example above. Local development uses `http://localhost:3000/api/eval/token`.
-- MCP tools: `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`.
-- Cursor/Claude/Inspector config: URL `https://twiggy-awvb.onrender.com/mcp`, header `Authorization: Bearer <token>`.
-- The agent uses the same MCP registry methods, profile guardrails, integer-paise pricing, and confirmation lifecycle as MCP clients.
+Genie tool selection and general conversation use the configured provider fallback: Groq (`GROQ_API_KEY`, default model `llama-3.3-70b-versatile`) and Gemini (`GEMINI_API_KEY`, default model `gemini-3.5-flash-lite`). Deterministic intent parsing, menu selection, cart writes, dietary/allergen/budget checks, confirmation validation, and order transitions are handled by backend code.
 
-## Architecture
-
-`frontend` streams Genie SSE responses and renders tool traces/cart confirmation controls. `backend` owns authenticated MCP sessions, typed Zod tool schemas, Redis caching, MongoDB catalog/cart/order services, and provider tool-calling. The agent deterministically routes constrained discovery requests through search/menu/cart/preview tools, retries a city fallback once, and uses the LLM only for general conversation/tool selection.
-
-## Real evaluation
-
-The 40-intent dataset at `twiggy_genie_v1/intents.json` is the source of truth. Run:
-
-```bash
-cd backend
-npm run run-evaluations -- 40
-```
-
-| Metric | Real result |
-| --- | ---: |
-| Task success | 40/40 (100%) |
-| Constraint violations | 0 |
-| Average tool calls | 3.7 |
-| Average latency | 260ms |
-| Estimated cost | $0.00063681 |
-
-The report is written to `backend/eval-report.json`.
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the data flow and core trade-offs.

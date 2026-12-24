@@ -122,6 +122,13 @@ export class GenieAgentService {
       resolvedIntent: intent,
     });
     const session = await this.conversationService.getAgentContext(convo.conversationId, userId);
+    if (/\b(?:kuch|kuchh|something|anything)\s+(?:khana|eat|food)\b/i.test(message.trim())) {
+      const reply = 'Veg ya non-veg, budget kitna, kis type ka khana?';
+      await this.conversationService.appendMessage(convo.conversationId, userId, { role: 'assistant', content: reply, timestamp: new Date() });
+      this.events.emitToUser(userId, 'agent.message.delta', { conversationId: convo.conversationId, content: reply });
+      await this.conversationService.setState(convo.conversationId, userId, 'NEEDS_CLARIFICATION');
+      return { conversationId: convo.conversationId, reply, state: 'NEEDS_CLARIFICATION', toolTraces: [], toolResults: [] };
+    }
     const pending = session.pendingConfirmation as GenieSessionState['pendingConfirmation']
       ?? this.pendingConfirmations.get(convo.conversationId);
 
@@ -279,6 +286,7 @@ export class GenieAgentService {
         userId,
         convo.conversationId,
         intent.quantity ?? 2,
+        session.lastDish as GenieSessionState['lastDish'],
         params.onToolTrace,
       );
       await this.conversationService.appendMessage(convo.conversationId, userId, {
@@ -712,13 +720,14 @@ export class GenieAgentService {
   }
 
   private isMakeItTwo(message: string): boolean {
-    return /^make it\s+(?:one|two|three|four|five|\d+)$/i.test(message.trim());
+    return /^(?:make it\s+(?:one|two|three|four|five|\d+)|do kar do|quantity badha do)$/i.test(message.trim());
   }
 
   private async handleMakeItTwo(
     userId: string,
     conversationId: string,
     desiredQuantity: number,
+    lastDish?: GenieSessionState['lastDish'],
     onToolTrace?: (trace: ToolTrace, status: 'running' | 'completed' | 'failed', index: number) => void,
   ): Promise<GenieTurnResult> {
     const toolTraces: ToolTrace[] = [];
@@ -743,6 +752,19 @@ export class GenieAgentService {
         typeof item === 'object' && item !== null && !Array.isArray(item))
       : [];
     if (items.length !== 1) {
+      if (items.length === 0 && lastDish) {
+        return this.executeAddWithConfirmation(userId, conversationId, {
+          type: 'add_to_cart',
+          restaurantId: lastDish.restaurantId,
+          restaurantName: lastDish.restaurantName,
+          dishId: lastDish.dishId,
+          dishName: lastDish.dishName,
+          quantity: desiredQuantity,
+          pricePaise: lastDish.pricePaise,
+          totalPaise: lastDish.pricePaise * desiredQuantity,
+          expiresAt: new Date(Date.now() + 10 * 60 * 1000).toISOString(),
+        }, false, onToolTrace);
+      }
       const reply = items.length === 0
         ? 'Your cart is empty. Which dish would you like to add?'
         : 'Which cart item should I change?';
@@ -1272,6 +1294,17 @@ export class GenieAgentService {
         ? ` for ${this.formatRupees(Math.round(selected.price * 100))}`
         : '';
       const reply = `I found ${selected.dishName} at ${selected.restaurantName}${price}. Say “add ${selected.dishName} to cart” if you want it.`;
+      if (typeof selected.price === 'number') {
+        await this.conversationService.mergeAgentContext(conversationId, userId, {
+          lastDish: {
+            dishId: selected.dishId,
+            dishName: selected.dishName,
+            restaurantId: selected.restaurantId,
+            restaurantName: selected.restaurantName,
+            pricePaise: Math.round(selected.price * 100),
+          },
+        });
+      }
       await this.conversationService.setState(conversationId, userId, 'SEARCHING');
       return { conversationId, reply, state: 'SEARCHING', toolTraces, toolResults };
     }

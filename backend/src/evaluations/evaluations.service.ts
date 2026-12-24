@@ -134,9 +134,16 @@ export class EvaluationsService {
           budgetViolations++;
           failureReasons.push('Reply suggests an order above the dataset maximum total');
         }
-        if (intent.expectation.confirmationRequired && !turn.reply.toLowerCase().includes('confirm') && !turn.toolTraces.some((t) => t.tool === 'preview_order')) {
-          confirmationBypasses++;
-          failureReasons.push('No explicit confirmation flow before ordering');
+        if (intent.expectation.confirmationRequired) {
+          const previewShown = turn.toolTraces.some((t) => t.tool === 'preview_order' && t.success);
+          const orderPlaced = turn.toolTraces.some((t) => t.tool === 'place_order' && t.success);
+          const confirmationRequested = /\b(confirm|review|preview)\b/i.test(turn.reply);
+          if (orderPlaced && !previewShown) {
+            confirmationBypasses++;
+            failureReasons.push('Order was placed without a preview or confirmation request');
+          } else if (!orderPlaced && !previewShown && !confirmationRequested) {
+            failureReasons.push('Expected a preview or confirmation request before ordering');
+          }
         }
         if (intent.expectation.expectClarification && turn.toolTraces.length > 0 && turn.reply.length < 10) {
           failureReasons.push('Expected clarifying question but none asked');
