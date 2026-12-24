@@ -11,6 +11,7 @@ import { UsersService } from '../../users/users.service';
 import { ToolPolicyService } from '../guardrails/tool-policy.service';
 import { EventsService } from '../../events/events.service';
 import { GenieLogger } from './genie-logger';
+import { getRequestId } from '../../common/utils/request-context';
 
 export interface GenieTurnResult {
   conversationId: string;
@@ -621,8 +622,9 @@ export class GenieAgentService {
           });
         }
       }
+      const requestId = getRequestId();
       const msg = err instanceof AiProviderError
-        ? `AI provider unavailable (${err.provider}). Please try again shortly.`
+        ? `Genie busy hai, 1 minute mein try karo.${requestId ? ` (request ${requestId.slice(0, 8)})` : ''}`
         : 'Sorry, something went wrong processing your request.';
       GenieLogger.log('error', 'llm_call', {
         sessionId: convo.conversationId,

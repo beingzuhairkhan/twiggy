@@ -1,4 +1,4 @@
-import { Inject, Injectable, forwardRef } from '@nestjs/common';
+import { Inject, Injectable, Logger, forwardRef } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { randomBytes } from 'node:crypto';
@@ -20,6 +20,7 @@ import { ERROR_CODES } from '../common/constants/error-codes';
 
 @Injectable()
 export class GroupCartService {
+  private readonly logger = new Logger(GroupCartService.name);
   constructor(
     @InjectModel(GroupCart.name) private readonly groupModel: Model<GroupCartDocument>,
     private readonly cartService: CartService,
@@ -102,6 +103,14 @@ export class GroupCartService {
       });
     }
     await group.save();
+    this.logger.log(JSON.stringify({
+      event: 'group_item_added',
+      groupId: group.token,
+      memberUserId: userId,
+      restaurantId: String(group.restaurantId),
+      dishId,
+      quantity,
+    }));
     return this.view(group, userId);
   }
 

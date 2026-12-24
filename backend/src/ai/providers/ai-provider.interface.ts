@@ -55,6 +55,7 @@ export class AiProviderError extends Error {
     public readonly provider: string,
     message: string,
     public readonly retryAfterMs?: number,
+    public readonly fallbackAllowed = false,
   ) {
     super(message);
   }

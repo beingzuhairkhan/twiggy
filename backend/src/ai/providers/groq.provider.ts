@@ -84,7 +84,13 @@ export class GroqProvider implements AiProvider {
         throw new AiProviderError('transient', this.name, `Groq server error ${res.status}`);
       }
       if (res.status === 401 || res.status === 403) {
-        throw new AiProviderError('permanent', this.name, 'Groq authentication failed');
+        throw new AiProviderError(
+          'permanent',
+          this.name,
+          'Groq authentication failed',
+          undefined,
+          res.status === 401,
+        );
       }
       if (!res.ok) {
         throw new AiProviderError('permanent', this.name, `Groq request failed: ${res.status}`);

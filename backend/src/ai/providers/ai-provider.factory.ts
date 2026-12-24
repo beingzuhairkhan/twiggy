@@ -3,6 +3,7 @@ import { AiProvider, AiCompletionRequest, AiCompletionResult, AiProviderError } 
 import { GroqProvider } from './groq.provider';
 import { GeminiProvider } from './gemini.provider';
 import { CircuitBreakerService } from './circuit-breaker.service';
+import { GenieLogger } from '../agent/genie-logger';
 
 export interface ProviderAttempt {
   provider: string;
@@ -46,7 +47,9 @@ export class AiProviderFactory {
       throw new AiProviderError('permanent', 'none', 'No AI providers configured (set GROQ_API_KEY or GEMINI_API_KEY)');
     }
     const errors: Error[] = [];
-    for (const provider of providers) {
+    for (let index = 0; index < providers.length; index += 1) {
+      const provider = providers[index];
+      const started = Date.now();
       if (!this.circuitBreaker.canAttempt(provider.name)) {
         this.logger.warn(`Circuit OPEN for ${provider.name}; skipping`);
         errors.push(new AiProviderError('transient', provider.name, 'Circuit open'));
@@ -61,13 +64,19 @@ export class AiProviderFactory {
       } catch (err) {
         const e = err instanceof AiProviderError ? err : new AiProviderError('transient', provider.name, String(err));
         errors.push(e);
-        if (e.kind === 'permanent') {
-          this.logger.error(`Permanent provider error on ${provider.name}: ${e.message}`);
-          // Do not fallback on permanent errors - surface immediately.
+        if (e.kind === 'permanent' && !e.fallbackAllowed) {
           throw e;
         }
         this.circuitBreaker.recordFailure(provider.name);
-        this.logger.warn(`Provider ${provider.name} failed (${e.kind}); falling back: ${e.message}`);
+        const next = providers[index + 1];
+        if (next) {
+          GenieLogger.log('warn', 'ai_fallback', {
+            from: provider.name,
+            to: next.name,
+            reason: e.message,
+            latencyMs: Date.now() - started,
+          });
+        }
       }
     }
     throw errors[errors.length - 1] ?? new AiProviderError('transient', 'none', 'All providers failed');
@@ -76,7 +85,9 @@ export class AiProviderFactory {
   private async completeWithRetry(provider: AiProvider, request: AiCompletionRequest): Promise<AiCompletionResult> {
     for (let attempt = 1; ; attempt++) {
       try {
-        return await provider.complete(request);
+        const result = await provider.complete(request);
+        this.validateResult(result);
+        return result;
       } catch (error) {
         const providerError = error instanceof AiProviderError
           ? error
@@ -86,6 +97,19 @@ export class AiProviderFactory {
         const jitteredDelay = Math.floor(Math.random() * baseDelay);
         const retryAfter = Math.min(providerError.retryAfterMs ?? 0, 5000);
         await new Promise((resolve) => setTimeout(resolve, Math.max(retryAfter, baseDelay + jitteredDelay)));
+      }
+    }
+  }
+
+  private validateResult(result: AiCompletionResult): void {
+    if (!result.content.trim() && result.toolCalls.length === 0) {
+      throw new AiProviderError('transient', result.provider, 'Provider returned an empty response');
+    }
+    for (const toolCall of result.toolCalls) {
+      try {
+        JSON.parse(toolCall.arguments);
+      } catch {
+        throw new AiProviderError('transient', result.provider, 'Provider returned invalid tool-call arguments');
       }
     }
   }

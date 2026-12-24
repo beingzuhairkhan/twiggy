@@ -2,6 +2,7 @@ import { GenieAgentService } from '../../src/ai/agent/genie-agent.service';
 import { AgentStateService } from '../../src/ai/agent/agent-state.service';
 import { IntentParserService } from '../../src/ai/agent/intent-parser.service';
 import { ToolPolicyService } from '../../src/ai/guardrails/tool-policy.service';
+import { AiProviderError } from '../../src/ai/providers/ai-provider.interface';
 
 const restaurantId = '6b2b9556c3ca36acd2e10f53';
 const dishId = '6b2b9558c3ca36acd2e114f3';
@@ -10,6 +11,7 @@ function createAgent(
   executionResponses: unknown[],
   session: Record<string, unknown> = {},
   profile: Record<string, unknown> = {},
+  providerError?: Error,
 ) {
   const executeForTurn = jest.fn();
   for (const response of executionResponses) executeForTurn.mockResolvedValueOnce(response);
@@ -29,8 +31,9 @@ function createAgent(
       for (const key of keys) delete state[key];
     }),
   };
+  const complete = providerError ? jest.fn().mockRejectedValue(providerError) : jest.fn();
   const agent = new GenieAgentService(
-    { complete: jest.fn() } as never,
+    { complete } as never,
     conversationService as never,
     new AgentStateService(),
     { executeForTurn } as never,
@@ -211,6 +214,12 @@ describe('Genie multi-turn server state', () => {
     const result = await agent.handleMessage({ userId: 'user-1', message: 'yes confirm' });
     expect(executeForTurn).not.toHaveBeenCalled();
     expect(result.reply).toContain('no pending');
+  });
+
+  it('returns a polite requestId message when both providers fail', async () => {
+    const { agent } = createAgent([], {}, {}, new AiProviderError('permanent', 'none', 'Both providers failed'));
+    const result = await agent.handleMessage({ userId: 'user-1', message: 'hello' });
+    expect(result.reply).toContain('Genie busy hai');
   });
 
   it('make it two updates the same saved cart dish', async () => {

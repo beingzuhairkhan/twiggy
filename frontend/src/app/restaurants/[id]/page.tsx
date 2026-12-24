@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
@@ -17,17 +17,20 @@ import { restaurantCoverFor } from "@/components/restaurant-card";
 import { updateDishQuantityOptimistically } from "@/lib/cart-cache";
 
 type MenuResponse = { restaurant: Restaurant; dishes: Dish[]; total: number; page: number; limit: number };
-type GroupCart = { groupId: string; items: { memberUserId: string; dishId: string; name: string; quantity: number; itemTotal: number }[] };
+type GroupCart = { groupId: string; currentUserId: string; items: { memberUserId: string; dishId: string; name: string; quantity: number; itemTotal: number }[] };
 type AddVariables = { dish: Dish; count: number; customizations: Record<string, string> };
 const PAGE_SIZE = 30;
 
-export default function RestaurantDetail() {
+export function RestaurantDetailView({ id, groupToken }: { id: string; groupToken?: string }) {
   const queryClient = useQueryClient();
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const groupToken = searchParams.get("group") ?? undefined;
-  const { id } = useParams<{ id: string }>();
   const cartQuery = useQuery({ queryKey: CART_QUERY_KEY, queryFn: ({ signal }) => api<Cart>("/api/cart", { signal }), enabled: Boolean(session.access), staleTime: 5_000 });
+  const groupQuery = useQuery({
+    queryKey: ["group-cart", groupToken],
+    queryFn: ({ signal }) => api<GroupCart>(`/api/group/${encodeURIComponent(groupToken!)}`, { signal }),
+    enabled: Boolean(groupToken),
+    refetchInterval: 3000,
+  });
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query.trim(), 300);
@@ -60,16 +63,32 @@ export default function RestaurantDetail() {
   }, [dishes]);
   useEffect(() => { if (selected) dialog.current?.showModal(); else if (dialog.current?.open) dialog.current.close(); }, [selected]);
   const quantityMutation = useMutation({
-    mutationFn: ({ dishId, quantity }: { dishId: string; quantity: number }) =>
-      api<Cart>(`/api/cart/items/${encodeURIComponent(dishId)}`, { method: "PATCH", body: JSON.stringify({ quantity, expectedVersion: cartQuery.data?.version }) }),
+    mutationFn: async ({ dishId, quantity }: { dishId: string; quantity: number }) => {
+      if (groupToken) {
+        await api(`/api/group/${encodeURIComponent(groupToken)}/items/${encodeURIComponent(dishId)}`, { method: "DELETE" });
+        if (quantity > 0) {
+          return api<GroupCart>(`/api/group/${encodeURIComponent(groupToken)}/items`, { method: "POST", body: JSON.stringify({ dishId, quantity }) });
+        }
+        return api<GroupCart>(`/api/group/${encodeURIComponent(groupToken)}`, { signal: undefined });
+      }
+      return api<Cart>(`/api/cart/items/${encodeURIComponent(dishId)}`, { method: "PATCH", body: JSON.stringify({ quantity, expectedVersion: cartQuery.data?.version }) });
+    },
     onMutate: async ({ dishId, quantity }) => {
+      if (groupToken) return { previous: null };
       await queryClient.cancelQueries({ queryKey: CART_QUERY_KEY });
       const previous = queryClient.getQueryData<Cart>(CART_QUERY_KEY) ?? null;
       writeCart(queryClient, updateDishQuantityOptimistically(previous, dishId, quantity));
       return { previous };
     },
-    onSuccess: data => writeCart(queryClient, data),
-    onError: (cause, _variables, context) => { writeCart(queryClient, context?.previous ?? null); toast.error(cause instanceof Error ? cause.message : "Could not update your cart."); },
+    onSuccess: data => {
+      if (groupToken) queryClient.setQueryData(["group-cart", groupToken], data);
+      else writeCart(queryClient, data as Cart);
+    },
+    onError: (cause, _variables, context) => {
+      if (groupToken) void queryClient.invalidateQueries({ queryKey: ["group-cart", groupToken] });
+      else writeCart(queryClient, context?.previous ?? null);
+      toast.error(cause instanceof Error ? cause.message : "Could not update your cart.");
+    },
   });
   const addMutation = useMutation<Cart | GroupCart, Error, AddVariables, { previous: Cart }>({
     mutationFn: ({ dish, count, customizations }) =>
@@ -103,7 +122,9 @@ export default function RestaurantDetail() {
   });
   const adding = addMutation.isPending;
 
-  const cartItemCount = cartQuery.data?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  const cartItemCount = groupToken
+    ? groupQuery.data?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0
+    : cartQuery.data?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
   const openDish = (dish: Dish) => { setQuantity(1); setSpice(""); setInstructions(""); setSelected(dish); };
   const promptLogin = () => router.push(`/login?next=${encodeURIComponent(`/restaurants/${id}`)}`);
   const add = (dish: Dish, count = 1) => {
@@ -143,7 +164,9 @@ export default function RestaurantDetail() {
           {dishGroups.map((group, index) => {
             const dish = group.dishes.find(variant => variant._id === variantSelection[group.key]) ?? group.dishes[0];
             const allergens = Array.isArray(dish.allergens) ? dish.allergens : [];
-            const cartQuantity = cartQuery.data?.items.find(item => item.dishId === dish._id)?.quantity ?? 0;
+            const cartQuantity = groupToken
+              ? groupQuery.data?.items.find(item => item.dishId === dish._id && item.memberUserId === groupQuery.data.currentUserId)?.quantity ?? 0
+              : cartQuery.data?.items.find(item => item.dishId === dish._id)?.quantity ?? 0;
             const variantName = (variant: Dish) => variant.name.match(/\((regular|small|medium|large|jumbo|mini|combo|special|single|double|half|full|family|quarter)\)\s*$/i)?.[1] ?? "Standard";
             return <article className="dish-card" key={group.key}>
               <FavoriteButton kind="dish" id={dish._id}/>
@@ -165,7 +188,7 @@ export default function RestaurantDetail() {
       </section>
       <aside className="detail-sidebar-card"><div className="eyebrow">A FEW GOOD DETAILS</div><h3>{restaurant.isOpen ? "Open and cooking." : "Closed for now."}</h3><p>{restaurant.address || restaurant.city}</p><div className="status-row"><span>Delivery estimate</span><b>{restaurant.eta?.totalMinutes ?? restaurant.averagePreparationTime} min</b></div><div className="status-row"><span>Delivery fee</span><b>{money(restaurant.deliveryFee)}</b></div><Link href="/cart" className="button button-coral" style={{ width: "100%", marginTop: 13 }}>View your cart ↗</Link></aside>
     </div>
-    {cartItemCount > 0 && <div className="sticky-menu-cart" role="status"><span><strong>{cartItemCount} item{cartItemCount === 1 ? "" : "s"}</strong><small>Cart total · {money(cartQuery.data?.total ?? 0)}</small></span><Link href="/cart" className="button button-coral">View cart ↗</Link></div>}
+    {cartItemCount > 0 && !groupToken && <div className="sticky-menu-cart" role="status"><span><strong>{cartItemCount} item{cartItemCount === 1 ? "" : "s"}</strong><small>Cart total · {money(cartQuery.data?.total ?? 0)}</small></span><Link href="/cart" className="button button-coral">View cart ↗</Link></div>}
     <dialog ref={dialog} className="dish-dialog" aria-labelledby="dish-dialog-title" onClose={() => setSelected(null)}>
       <button className="dialog-close" aria-label="Close dish details" onClick={() => setSelected(null)}>×</button>
       {selected && <>
@@ -180,4 +203,9 @@ export default function RestaurantDetail() {
       </>}
     </dialog>
   </div>;
+}
+
+export default function RestaurantDetail() {
+  const { id } = useParams<{ id: string }>();
+  return <RestaurantDetailView id={id}/>;
 }

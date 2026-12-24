@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, useReducedMotion } from "framer-motion";
 import { ArrowUpRight, UtensilsCrossed } from "lucide-react";
@@ -12,6 +13,7 @@ import { updateDishQuantityOptimistically, writeCart } from "@/lib/cart-cache";
 type GroupCart = { groupId?: string; token?: string };
 
 export default function CartPage() {
+  const router = useRouter();
   const client = useQueryClient(); const reduce = useReducedMotion();
   const cartQuery = useQuery({ queryKey: CART_QUERY_KEY, queryFn: () => api<Cart>("/api/cart"), staleTime: 5_000 });
   const cart = cartQuery.data;
@@ -50,6 +52,7 @@ export default function CartPage() {
       await navigator.clipboard.writeText(link);
       window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
       toast.success("Group link copied and WhatsApp share opened.");
+      router.push(`/group/${encodeURIComponent(groupId)}`);
     },
     onError: error => toast.error(error instanceof Error ? error.message : "Could not create a group link."),
   });
