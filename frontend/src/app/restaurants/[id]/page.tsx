@@ -8,7 +8,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, api, money, session, type Cart, type Dish, type Restaurant } from "@/lib/api";
-import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { FavoriteButton } from "@/components/favorite-button";
 import { PageTitle } from "@/components/shell";
 import { addDishOptimistically, writeCart } from "@/lib/cart-cache";
@@ -33,7 +32,6 @@ export function RestaurantDetailView({ id, groupToken }: { id: string; groupToke
   });
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
-  const debouncedQuery = useDebouncedValue(query.trim(), 300);
   const [category, setCategory] = useState("");
   const [selected, setSelected] = useState<Dish | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -41,7 +39,8 @@ export function RestaurantDetailView({ id, groupToken }: { id: string; groupToke
   const [instructions, setInstructions] = useState("");
   const [variantSelection, setVariantSelection] = useState<Record<string, string>>({});
   const dialog = useRef<HTMLDialogElement>(null);
-  const menuQuery = useQuery({ queryKey: ["menu", id, page, category, debouncedQuery], queryFn: ({ signal }) => api<MenuResponse>(`/api/restaurants/${encodeURIComponent(id)}/menu?page=${page}&limit=${PAGE_SIZE}${category ? `&category=${encodeURIComponent(category)}` : ""}${debouncedQuery ? `&q=${encodeURIComponent(debouncedQuery)}` : ""}`, { signal }), staleTime: 30_000 });
+  const searchQuery = query.trim();
+  const menuQuery = useQuery({ queryKey: ["menu", id, page, category, searchQuery], queryFn: ({ signal }) => api<MenuResponse>(`/api/restaurants/${encodeURIComponent(id)}/menu?page=${page}&limit=${PAGE_SIZE}${category ? `&category=${encodeURIComponent(category)}` : ""}${searchQuery ? `&q=${encodeURIComponent(searchQuery)}` : ""}`, { signal }), staleTime: 30_000 });
   const categoriesQuery = useQuery({ queryKey: ["menu-categories", id], queryFn: ({ signal }) => api<string[]>(`/api/restaurants/${encodeURIComponent(id)}/menu/categories`, { signal }), staleTime: 60_000 });
   const restaurant = menuQuery.data?.restaurant ?? null;
   const dishes = Array.isArray(menuQuery.data?.dishes) ? menuQuery.data.dishes : [];

@@ -1,5 +1,6 @@
 .restaurant-card,.dish-card,.favorite-dish{position:relative}
 .inner-page.restaurant-browser-page,.inner-page.restaurant-detail-page{width:100%;max-width:none;margin:0;padding:39px clamp(20px,3vw,54px) 65px}
+.inner-page.restaurant-detail-page{padding-bottom:78px}
 .favorite-toggle{position:absolute;z-index:5;top:9px;right:9px;width:33px;height:33px;border:1px solid #ffffffb8;border-radius:50%;background:#fffdf2ed;color:#7d5140;font-size:20px;line-height:1;display:grid;place-items:center;cursor:pointer;box-shadow:0 2px 8px #25190b1a}
 .favorite-toggle:hover,.favorite-toggle.saved{color:#d45248;background:#fff}
 .favorite-dish .favorite-toggle{top:10px;right:10px}
