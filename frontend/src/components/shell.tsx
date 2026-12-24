@@ -4,9 +4,11 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { ChevronDown, Clock3, Compass, Heart, MapPin, Settings2, ShoppingCart, Sparkles, Store, UserRound } from "lucide-react";
 import { useEffect, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, api, session, type Cart, type User } from "@/lib/api";
 import { useAuthStore } from "@/stores/auth.store";
 import { useCartStore } from "@/stores/cart.store";
+import { CART_QUERY_KEY } from "@/hooks/use-cart";
 
 const nav = [
   { label: "Discover", href: "/", Icon: Compass },
@@ -22,11 +24,13 @@ const requiresAuth = (path: string) => authRequiredPrefixes.some(prefix => path 
 export function Shell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const router = useRouter();
+  const client = useQueryClient();
   const user = useAuthStore(state => state.user);
   const syncUser = useAuthStore(state => state.sync);
   const setCart = useCartStore(state => state.setCart);
+  const cart = useCartStore(state => state.cart);
   const clearCart = useCartStore(state => state.clear);
-  const [count, setCount] = useState(0);
+  const count = cart?.items.reduce((total, item) => total + item.quantity, 0) ?? 0;
   const [ready, setReady] = useState(false);
   const [deliveryCity, setDeliveryCity] = useState("");
   useEffect(() => {
@@ -35,7 +39,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       const owner = session.owner;
       const cityKey = owner ? `twiggy_delivery_city_${owner}` : null;
       setDeliveryCity(cityKey ? sessionStorage.getItem(cityKey) ?? "" : "");
-      if (!session.access) { syncUser(null); clearCart(); setCount(0); if (requiresAuth(path)) router.replace(`/login?next=${encodeURIComponent(path)}`); return; }
+      if (!session.access) { syncUser(null); clearCart(); client.setQueryData(CART_QUERY_KEY, null); return; }
       try {
         const me = await api<User>("/api/auth/me");
         syncUser(me);
@@ -46,10 +50,10 @@ export function Shell({ children }: { children: React.ReactNode }) {
         }
         setDeliveryCity(city);
         const cart = await api<Cart>("/api/cart");
-        setCart(cart); setCount(cart?.items.reduce((n, item) => n + item.quantity, 0) ?? 0);
+        setCart(cart); client.setQueryData(CART_QUERY_KEY, cart);
       } catch (error) {
         clearCart();
-        setCount(0);
+        client.setQueryData(CART_QUERY_KEY, null);
         if (error instanceof ApiError && error.status === 401) {
           if (cityKey) sessionStorage.removeItem(cityKey);
           setDeliveryCity("");
@@ -63,9 +67,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
     };
     void sync();
     window.addEventListener("twiggy:auth", sync);
-    window.addEventListener("twiggy:cart", sync);
-    return () => { window.removeEventListener("twiggy:auth", sync); window.removeEventListener("twiggy:cart", sync); };
-  }, [path, router, syncUser, setCart, clearCart]);
+    return () => { window.removeEventListener("twiggy:auth", sync); };
+  }, [router, syncUser, setCart, clearCart, client]);
+  useEffect(() => {
+    if (ready && !session.access && requiresAuth(path)) router.replace(`/login?next=${encodeURIComponent(path)}`);
+  }, [path, ready, router]);
   if (path === "/login" || path === "/signup" || path === "/onboarding") return <>{children}</>;
   const logout = async () => {
     try { await api("/api/auth/logout", { method: "POST", body: JSON.stringify({ refreshToken: session.refresh }) }, false); } catch {}

@@ -6,6 +6,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api, money, type Cart, type User } from "@/lib/api";
 import { callTool } from "@/lib/mcp";
 import { PageTitle } from "@/components/shell";
+import { writeCart } from "@/lib/cart-cache";
 
 type Preview = {
   confirmationId: string;
@@ -29,17 +30,17 @@ export default function Checkout() {
   const [order, setOrder] = useState<{ orderId: string; orderNumber: string } | null>(null);
   const [now, setNow] = useState(0);
   const load = useCallback(async () => {
-    try { const [nextCart, nextUser] = await Promise.all([api<Cart>("/api/cart"), api<User>("/api/users/profile")]); setCart(nextCart); setUser(nextUser); }
+    try { const [nextCart, nextUser] = await Promise.all([api<Cart>("/api/cart"), api<User>("/api/users/profile")]); setCart(nextCart); writeCart(queryClient, nextCart); setUser(nextUser); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "Could not load checkout."); }
-  }, []);
+  }, [queryClient]);
   useEffect(() => { const timer = window.setTimeout(() => void load(), 0); return () => window.clearTimeout(timer); }, [load]);
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 1000); return () => window.clearInterval(timer); }, []);
   useEffect(() => {
     if (!preview) return;
     let active = true;
-    const timer = window.setInterval(() => { void api<Cart>("/api/cart").then(value => { if (active) setCart(value); }).catch(() => undefined); }, 4000);
+    const timer = window.setInterval(() => { void api<Cart>("/api/cart").then(value => { if (active) { setCart(value); writeCart(queryClient, value); } }).catch(cause => { if (active) console.error("Could not refresh checkout cart.", cause); }); }, 4000);
     return () => { active = false; window.clearInterval(timer); };
-  }, [preview]);
+  }, [preview, queryClient]);
   const expired = Boolean(preview && new Date(preview.expiresAt).getTime() <= now);
   const changed = Boolean(preview && (!cart || preview.cartSummary.cartVersion !== cart.version));
 
@@ -58,11 +59,8 @@ export default function Checkout() {
     setPlacing(true); setError("");
     try {
       const result = await api<{ orderId: string; orderNumber: string }>("/api/orders", { method: "POST", body: JSON.stringify({ confirmationId: preview.confirmationId, idempotencyKey: crypto.randomUUID(), ...(preview.highValueNotice ? { explicitHighValueConfirmation: true } : {}) }) }, false);
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ["cart"] }),
-        queryClient.invalidateQueries({ queryKey: ["orders"] }),
-      ]);
-      window.dispatchEvent(new Event("twiggy:cart"));
+      writeCart(queryClient, null);
+      await queryClient.invalidateQueries({ queryKey: ["orders"] });
       setOrder(result);
     } catch (cause) { setError(cause instanceof Error ? cause.message : "Order could not be placed. Please preview your cart again."); setPreview(null); setConfirm(false); setHighValueConfirm(false); await load(); }
     finally { setPlacing(false); }

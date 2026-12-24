@@ -1,7 +1,10 @@
-import { api, type Restaurant } from "@/lib/api";
+import { api, type Dish, type Restaurant } from "@/lib/api";
 import type { ApiList } from "@/types";
 
 const SEARCH_PAGE_SIZE = 50;
+
+export type DiscoverFeeds = { popular: Restaurant[]; fastest: Restaurant[]; budget: Restaurant[]; vegetarian: Restaurant[] };
+export type DiscoverSections = DiscoverFeeds;
 
 export function prioritizeRestaurantsByCity(restaurants: readonly Restaurant[], city?: string): Restaurant[] {
   const preferredCity = city?.trim().toLowerCase();
@@ -11,6 +14,39 @@ export function prioritizeRestaurantsByCity(restaurants: readonly Restaurant[], 
     const bIsLocal = (b.city ?? "").trim().toLowerCase() === preferredCity;
     return Number(bIsLocal) - Number(aIsLocal);
   });
+}
+
+export function deduplicateDiscoverFeeds(feeds: DiscoverFeeds, city?: string): DiscoverSections {
+  const seen = new Set<string>();
+  const result = { popular: [], fastest: [], budget: [], vegetarian: [] } as DiscoverSections;
+  for (const section of ["popular", "fastest", "budget", "vegetarian"] as const) {
+    const unique = prioritizeRestaurantsByCity(feeds[section], city).filter(restaurant => {
+      const id = restaurant.id || restaurant._id;
+      if (!id || seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
+    result[section] = unique;
+  }
+  return result;
+}
+
+export async function hasPureVegetarianMenu(
+  restaurant: Restaurant,
+  loadMenu: (restaurantId: string, page: number) => Promise<{ dishes: Dish[]; total: number }>,
+): Promise<boolean> {
+  const id = restaurant.id || restaurant._id;
+  if (!id) return false;
+  const first = await loadMenu(id, 1);
+  if (!first.total || first.dishes.length !== Math.min(first.total, 50)) return false;
+  const pageCount = Math.ceil(first.total / 50);
+  const remaining = await Promise.all(
+    Array.from({ length: pageCount - 1 }, (_, index) => loadMenu(id, index + 2)),
+  );
+  const dishes = [first, ...remaining].flatMap(page => page.dishes);
+  return dishes.length === first.total && dishes.every(dish =>
+    dish.isVeg && !dish.containsEgg && !dish.containsMeat && !dish.containsFish,
+  );
 }
 
 export const restaurantService = {

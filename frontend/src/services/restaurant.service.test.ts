@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Restaurant } from "@/lib/api";
-import { prioritizeRestaurantsByCity, restaurantService } from "./restaurant.service";
+import { deduplicateDiscoverFeeds, hasPureVegetarianMenu, prioritizeRestaurantsByCity, restaurantService } from "./restaurant.service";
 
 vi.mock("@/lib/api", () => ({ api: vi.fn() }));
 
@@ -32,6 +32,30 @@ describe("restaurant location ordering", () => {
       .toEqual(["mumbai-1", "mumbai-2", "pune", "delhi"]);
     expect(prioritizeRestaurantsByCity(restaurants, "Pune").map(item => item.id))
       .toEqual(["pune", "mumbai-1", "delhi", "mumbai-2"]);
+  });
+
+  it("deduplicates discover sections by id and puts the profile city first", () => {
+    const mumbai = restaurant("shared", "Mumbai");
+    const feeds = {
+      popular: [restaurant("pune", "Pune"), mumbai],
+      fastest: [mumbai, restaurant("delhi", "Delhi")],
+      budget: [restaurant("pune", "Pune")],
+      vegetarian: [restaurant("veg", "Mumbai")],
+    };
+    const result = deduplicateDiscoverFeeds(feeds, "Mumbai");
+    expect(result.popular.map(item => item.id)).toEqual(["shared", "pune"]);
+    expect(result.fastest.map(item => item.id)).toEqual(["delhi"]);
+    expect(result.budget).toEqual([]);
+    expect(result.vegetarian.map(item => item.id)).toEqual(["veg"]);
+  });
+
+  it("only verifies vegetarian menus when every paginated dish is vegetarian", async () => {
+    const item = restaurant("veg", "Mumbai");
+    const dish = { isVeg: true, containsEgg: false, containsMeat: false, containsFish: false } as const;
+    const loadMenu = vi.fn().mockResolvedValue({ dishes: [dish], total: 1 });
+    expect(await hasPureVegetarianMenu(item, loadMenu)).toBe(true);
+    loadMenu.mockResolvedValue({ dishes: [dish, { ...dish, containsFish: true }], total: 2 });
+    expect(await hasPureVegetarianMenu(item, loadMenu)).toBe(false);
   });
 
   it("loads every server page before the frontend applies city priority", async () => {

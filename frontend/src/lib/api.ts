@@ -63,6 +63,7 @@ export async function api<T>(path: string, init: RequestInit = {}, retry = true)
 }
 
 export const money = (paise = 0) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(paise / 100);
+export const moneyFixed = (paise = 0) => new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(paise / 100);
 
 export type User = { _id: string; name: string; email: string; phone?: string; address?: string; city?: string; dietaryPreference?: "veg" | "nonveg" | "jain" | "eggetarian"; allergens: string[]; defaultBudget?: number; preferredCuisines: string[]; spicePreference?: number };
 export type Restaurant = { id: string; _id?: string; name: string; description?: string; cuisine: string; city: string; address?: string; rating: number; isOpen: boolean; averagePreparationTime: number; deliveryFee: number; minimumOrderAmount: number; hasVegOptions?: boolean; hasJainOptions?: boolean; eta?: { totalMinutes: number; isEstimate: boolean } };

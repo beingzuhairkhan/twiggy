@@ -3,14 +3,18 @@
 import Image from "next/image";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { ApiError, api, money, session, type Cart, type Dish, type Restaurant } from "@/lib/api";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { FavoriteButton } from "@/components/favorite-button";
 import { PageTitle, Spinner } from "@/components/shell";
+import { addDishOptimistically, writeCart } from "@/lib/cart-cache";
+import { CART_QUERY_KEY } from "@/hooks/use-cart";
+import { restaurantCoverFor } from "@/components/restaurant-card";
+import { updateDishQuantityOptimistically } from "@/lib/cart-cache";
 
 type MenuResponse = { restaurant: Restaurant; dishes: Dish[]; total: number; page: number; limit: number };
 const PAGE_SIZE = 30;
@@ -19,15 +23,16 @@ export default function RestaurantDetail() {
   const queryClient = useQueryClient();
   const router = useRouter();
   const { id } = useParams<{ id: string }>();
+  const cartQuery = useQuery({ queryKey: CART_QUERY_KEY, queryFn: ({ signal }) => api<Cart>("/api/cart", { signal }), enabled: Boolean(session.access), staleTime: 5_000 });
   const [page, setPage] = useState(1);
   const [query, setQuery] = useState("");
-  const debouncedQuery = useDebouncedValue(query.trim(), 250);
+  const debouncedQuery = useDebouncedValue(query.trim(), 300);
   const [category, setCategory] = useState("");
   const [selected, setSelected] = useState<Dish | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [spice, setSpice] = useState("");
   const [instructions, setInstructions] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [variantSelection, setVariantSelection] = useState<Record<string, string>>({});
   const dialog = useRef<HTMLDialogElement>(null);
   const menuQuery = useQuery({ queryKey: ["menu", id, page, category, debouncedQuery], queryFn: ({ signal }) => api<MenuResponse>(`/api/restaurants/${encodeURIComponent(id)}/menu?page=${page}&limit=${PAGE_SIZE}${category ? `&category=${encodeURIComponent(category)}` : ""}${debouncedQuery ? `&q=${encodeURIComponent(debouncedQuery)}` : ""}`, { signal }), staleTime: 30_000 });
   const categoriesQuery = useQuery({ queryKey: ["menu-categories", id], queryFn: ({ signal }) => api<string[]>(`/api/restaurants/${encodeURIComponent(id)}/menu/categories`, { signal }), staleTime: 60_000 });
@@ -37,35 +42,74 @@ export default function RestaurantDetail() {
   const menuCategories = Array.isArray(categoriesQuery.data) ? categoriesQuery.data : [];
   const loading = menuQuery.isPending;
   const error = menuQuery.error instanceof Error ? menuQuery.error.message : "";
+  const dishGroups = useMemo(() => {
+    const groups = new Map<string, { name: string; dishes: Dish[] }>();
+    for (const dish of dishes) {
+      const match = dish.name.match(/^(.*?)\s*\((regular|small|medium|large|jumbo|mini|combo|special|single|double|half|full|family|quarter)\)\s*$/i);
+      const name = (match?.[1] || dish.name).trim();
+      const key = name.toLowerCase();
+      const group = groups.get(key) ?? { name, dishes: [] };
+      group.dishes.push(dish);
+      groups.set(key, group);
+    }
+    return [...groups.entries()].map(([key, group]) => ({ key, ...group }));
+  }, [dishes]);
   useEffect(() => { if (selected) dialog.current?.showModal(); else if (dialog.current?.open) dialog.current.close(); }, [selected]);
-
-  const filtered = dishes;
-  const openDish = (dish: Dish) => { setQuantity(1); setSpice(""); setInstructions(""); setSelected(dish); };
-  const promptLogin = () => router.push(`/login?next=${encodeURIComponent(`/restaurants/${id}`)}`);
-  const add = async (dish: Dish, count = 1) => {
-    if (!session.access) { promptLogin(); return; }
-    setAdding(true);
-    try {
-      await api<Cart>("/api/cart/items", { method: "POST", body: JSON.stringify({ dishId: dish._id, quantity: count, customizations: { ...(spice ? { spice } : {}), ...(instructions.trim() ? { instructions: instructions.trim().slice(0, 160) } : {}) } }) });
-      await queryClient.invalidateQueries({ queryKey: ["cart"] });
-      window.dispatchEvent(new Event("twiggy:cart"));
-      toast.success(`${count} × ${dish.name} added to your cart.`);
+  const quantityMutation = useMutation({
+    mutationFn: ({ dishId, quantity }: { dishId: string; quantity: number }) =>
+      api<Cart>(`/api/cart/items/${encodeURIComponent(dishId)}`, { method: "PATCH", body: JSON.stringify({ quantity, expectedVersion: cartQuery.data?.version }) }),
+    onMutate: async ({ dishId, quantity }) => {
+      await queryClient.cancelQueries({ queryKey: CART_QUERY_KEY });
+      const previous = queryClient.getQueryData<Cart>(CART_QUERY_KEY) ?? null;
+      writeCart(queryClient, updateDishQuantityOptimistically(previous, dishId, quantity));
+      return { previous };
+    },
+    onSuccess: data => writeCart(queryClient, data),
+    onError: (cause, _variables, context) => { writeCart(queryClient, context?.previous ?? null); toast.error(cause instanceof Error ? cause.message : "Could not update your cart."); },
+  });
+  const addMutation = useMutation({
+    mutationFn: ({ dish, count, customizations }: { dish: Dish; count: number; customizations: Record<string, string> }) =>
+      api<Cart>("/api/cart/items", { method: "POST", body: JSON.stringify({ dishId: dish._id, quantity: count, customizations }) }),
+    onMutate: async ({ dish, count }) => {
+      await queryClient.cancelQueries({ queryKey: CART_QUERY_KEY });
+      const previous = queryClient.getQueryData<Cart>(CART_QUERY_KEY) ?? null;
+      writeCart(queryClient, addDishOptimistically(previous, dish, count, restaurant?.id || restaurant?._id || id, restaurant?.deliveryFee ?? 0));
+      return { previous };
+    },
+    onSuccess: (data, variables) => {
+      writeCart(queryClient, data);
+      toast.success(`${variables.count} × ${variables.dish.name} added to your cart.`);
       setSelected(null);
-    } catch (cause) {
+    },
+    onError: (cause, _variables, context) => {
+      writeCart(queryClient, context?.previous ?? null);
       if (cause instanceof ApiError && cause.status === 401) {
         session.clear();
         promptLogin();
         return;
       }
       toast.error(cause instanceof Error ? cause.message : "Could not add this dish.");
-    }
-    finally { setAdding(false); }
+    },
+  });
+  const adding = addMutation.isPending;
+
+  const cartItemCount = cartQuery.data?.items.reduce((sum, item) => sum + item.quantity, 0) ?? 0;
+  const openDish = (dish: Dish) => { setQuantity(1); setSpice(""); setInstructions(""); setSelected(dish); };
+  const promptLogin = () => router.push(`/login?next=${encodeURIComponent(`/restaurants/${id}`)}`);
+  const add = (dish: Dish, count = 1) => {
+    if (!session.access) { promptLogin(); return; }
+    addMutation.mutate({
+      dish,
+      count,
+      customizations: { ...(spice ? { spice } : {}), ...(instructions.trim() ? { instructions: instructions.trim().slice(0, 160) } : {}) },
+    });
   };
 
   if (loading && !restaurant) return <div className="loading-page"><Spinner/> Loading the menu</div>;
   if (!restaurant) return <div className="inner-page restaurant-detail-page"><PageTitle eyebrow="RESTAURANT" title="This menu is unavailable."/>{error && <div className="page-error">{error}</div>}<Link href="/restaurants" className="text-link">← Browse restaurants</Link></div>;
   return <div className="inner-page restaurant-detail-page">
     <div className="detail-hero">
+      <Image src={restaurantCoverFor(restaurant)} alt="" fill sizes="100vw" unoptimized className="detail-hero-image"/>
       <FavoriteButton kind="restaurant" id={id}/>
       <div>
         <div className="eyebrow">{(restaurant.cuisine ?? "Restaurant").toUpperCase()} · {(restaurant.city ?? "").toUpperCase()}</div>
@@ -85,20 +129,24 @@ export default function RestaurantDetail() {
           <button className={!category ? "active" : ""} onClick={() => { setPage(1); setCategory(""); }}>All</button>
           {menuCategories.map(value => <button key={value} className={category === value ? "active" : ""} onClick={() => { setPage(1); setCategory(value); }}>{value}</button>)}
         </nav>}
-        {loading ? <div className="loading-page"><Spinner/> Loading dishes</div> : filtered.length ? <div className="dish-list">
-          {filtered.map((dish, index) => {
+        {loading ? <div className="loading-page"><Spinner/> Loading dishes</div> : dishGroups.length ? <div className="dish-list">
+          {dishGroups.map((group, index) => {
+            const dish = group.dishes.find(variant => variant._id === variantSelection[group.key]) ?? group.dishes[0];
             const allergens = Array.isArray(dish.allergens) ? dish.allergens : [];
-            return <article className="dish-card" key={dish._id}>
+            const cartQuantity = cartQuery.data?.items.find(item => item.dishId === dish._id)?.quantity ?? 0;
+            const variantName = (variant: Dish) => variant.name.match(/\((regular|small|medium|large|jumbo|mini|combo|special|single|double|half|full|family|quarter)\)\s*$/i)?.[1] ?? "Standard";
+            return <article className="dish-card" key={group.key}>
               <FavoriteButton kind="dish" id={dish._id}/>
               <div className={`dish-card-visual dish-thumb-${index % 4}`}>
                 <Image src={dish.imageUrl || `https://images.unsplash.com/${["photo-1547592180-85f173990554", "photo-1512621776951-a57141f2eefd", "photo-1569718212165-3a8278d5f624", "photo-1555939594-58d7cb561ad1"][index % 4]}?auto=format&fit=crop&w=240&q=75`} alt="" width={88} height={88} unoptimized/>
               </div>
               <div className="dish-card-body">
                 <div className="veg-indicator"><span className={dish.isVeg ? "veg" : "nonveg"}/>{dish.isVeg ? "VEG" : "NON-VEG"}{dish.isJainFriendly && <span className="jain-tag">JAIN FRIENDLY</span>}</div>
-                <button className="dish-title-button" onClick={() => openDish(dish)}>{dish.name}</button>
+                <button className="dish-title-button" onClick={() => openDish(dish)}>{group.name}</button>
+                {group.dishes.length > 1 && <label className="dish-variant-select">Choose size / variant<select value={dish._id} onChange={event => setVariantSelection(current => ({ ...current, [group.key]: event.target.value }))}>{group.dishes.map(variant => <option key={variant._id} value={variant._id}>{variantName(variant)} · {money(variant.price)}</option>)}</select></label>}
                 <p>{dish.description || "A freshly prepared favourite."}</p>
                 <p className="dish-allergens">{allergens.length ? `Contains: ${allergens.join(", ")}` : "Allergen information was not supplied."} · Spice {dish.spiceLevel}/3</p>
-                <div className="dish-card-foot"><b>{money(dish.price)}</b><button className="text-link" onClick={() => openDish(dish)}>Details</button><button className="add-dish" disabled={!dish.isAvailable || adding} onClick={() => void add(dish)}>{!dish.isAvailable ? "Unavailable" : "＋ Add"}</button></div>
+                <div className="dish-card-foot"><b>{money(dish.price)}</b><button className="text-link" onClick={() => openDish(dish)}>Details</button>{cartQuantity ? <div className="qty-control menu-qty-control"><button disabled={quantityMutation.isPending} onClick={() => quantityMutation.mutate({ dishId: dish._id, quantity: cartQuantity - 1 })} aria-label={`Remove one ${group.name}`}>−</button><b>{cartQuantity}</b><button disabled={quantityMutation.isPending || cartQuantity >= 10} onClick={() => add(dish)} aria-label={`Add one ${group.name}`}>+</button></div> : <button className="add-dish" disabled={!dish.isAvailable || adding} onClick={() => add(dish)}>{!dish.isAvailable ? "Unavailable" : "＋ Add"}</button>}</div>
               </div>
             </article>;
           })}
@@ -107,6 +155,7 @@ export default function RestaurantDetail() {
       </section>
       <aside className="detail-sidebar-card"><div className="eyebrow">A FEW GOOD DETAILS</div><h3>{restaurant.isOpen ? "Open and cooking." : "Closed for now."}</h3><p>{restaurant.address || restaurant.city}</p><div className="status-row"><span>Delivery estimate</span><b>{restaurant.eta?.totalMinutes ?? restaurant.averagePreparationTime} min</b></div><div className="status-row"><span>Delivery fee</span><b>{money(restaurant.deliveryFee)}</b></div><Link href="/cart" className="button button-coral" style={{ width: "100%", marginTop: 13 }}>View your cart ↗</Link></aside>
     </div>
+    {cartItemCount > 0 && <div className="sticky-menu-cart" role="status"><span><strong>{cartItemCount} item{cartItemCount === 1 ? "" : "s"}</strong><small>Cart total · {money(cartQuery.data?.total ?? 0)}</small></span><Link href="/cart" className="button button-coral">View cart ↗</Link></div>}
     <dialog ref={dialog} className="dish-dialog" aria-labelledby="dish-dialog-title" onClose={() => setSelected(null)}>
       <button className="dialog-close" aria-label="Close dish details" onClick={() => setSelected(null)}>×</button>
       {selected && <>

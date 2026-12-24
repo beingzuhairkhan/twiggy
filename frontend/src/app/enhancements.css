@@ -221,3 +221,49 @@ html:has(.genie-layout),body:has(.genie-layout){height:100%;overflow:hidden}
 :root[data-theme="dark"] .nav-item:hover,:root[data-theme="dark"] .category-card{background-color:#333129}
 :root[data-theme="dark"] .dish-dialog::backdrop{background:#000b}
 :root[data-theme="dark"] .order-card .eyebrow,:root[data-theme="dark"] .settings-card p,:root[data-theme="dark"] .restaurant-info>p{color:#b8b2a7}
+
+.restaurant-cover{position:relative;isolation:isolate;overflow:hidden;background:#d8c5a6}
+.restaurant-cover-image{z-index:-1;object-fit:cover;transition:transform .35s ease}
+.restaurant-card:hover .restaurant-cover-image{transform:scale(1.035)}
+.restaurant-cover:after{position:absolute;z-index:-1;inset:0;content:"";background:linear-gradient(0deg,#211d19b8,#211d1908 68%);pointer-events:none}
+.detail-hero{isolation:isolate;overflow:hidden;border-radius:12px;background:#59402e;color:#fff}
+.detail-hero-image{z-index:-1;object-fit:cover;object-position:center 55%;opacity:.48}
+.detail-hero:after{position:absolute;z-index:-1;inset:0;content:"";background:linear-gradient(90deg,#211d19dc,#211d1973 64%,#211d1933);pointer-events:none}
+.detail-hero .eyebrow,.detail-hero p{color:#f1e9dd}
+.detail-hero .detail-facts span{color:#fff}
+.auth-art-login{overflow:hidden}
+.auth-food-shape{left:clamp(16px,4vw,52px)!important;right:clamp(16px,4vw,52px);width:auto;max-width:calc(100% - 32px);overflow-wrap:anywhere;white-space:normal;line-height:1.1}
+.text-link{white-space:nowrap}
+.search-scope-note{margin-top:-6px;color:var(--muted)}
+.active-filter-list{display:flex;align-items:center;flex-wrap:wrap;gap:7px;margin:-8px 0 18px}
+.active-filter-chip,.active-filter-clear{display:inline-flex;align-items:center;gap:7px;min-height:28px;padding:4px 9px;border:1px solid var(--line);border-radius:18px;background:#fff;color:var(--ink);font-size:10px;cursor:pointer}
+.active-filter-chip span{font-size:15px;color:var(--muted)}
+.active-filter-clear{border-color:transparent;background:transparent;color:var(--coral-dark);text-decoration:underline}
+.cuisine-preferences{display:flex;align-content:flex-start;align-items:center;flex-wrap:wrap;gap:7px;min-width:0;padding:0;border:0}
+.cuisine-preferences legend{width:100%;margin-bottom:4px;font-size:11px;font-weight:650}
+.cuisine-chip{padding:7px 10px;border:1px solid var(--line);border-radius:18px;background:#fff;color:var(--ink);font-size:10px;cursor:pointer}
+.cuisine-chip.selected{border-color:var(--coral);background:#fff0eb;color:#a84532}
+.field-note{font-size:10px;color:#a84235}
+.sticky-menu-cart{position:sticky;bottom:16px;z-index:12;display:flex;align-items:center;justify-content:space-between;gap:14px;width:min(100%,520px);margin:18px auto 0;padding:12px 15px;border:1px solid #eee6d9;border-radius:12px;background:#fff;color:var(--ink);box-shadow:0 8px 30px #24180f26}
+.sticky-menu-cart>span{display:grid;gap:3px}
+.sticky-menu-cart strong{font-size:12px}
+.sticky-menu-cart small{font-size:10px;color:var(--muted)}
+.dish-variant-select{display:grid;gap:5px;margin:7px 0;font-size:9px;color:var(--muted)}
+.dish-variant-select select{height:31px;max-width:220px;border:1px solid var(--line);border-radius:5px;background:#fff;color:var(--ink);padding:0 8px;font-size:10px}
+.menu-qty-control{height:28px}
+.order-restaurant-name{margin:5px 0 0;color:var(--muted);font-size:11px}
+.order-items-list{display:grid;gap:8px;margin:12px 0}
+.order-item-row{display:flex;align-items:center;gap:9px;font-size:11px}
+.order-item-image{width:40px;height:40px;flex:0 0 40px;display:grid;place-items:center;overflow:hidden;border-radius:6px;background:#f2eee6}
+.order-item-image img{width:100%;height:100%;object-fit:cover}
+.genie-cart-breakdown{display:grid;gap:5px;margin:11px 0;padding-top:10px;border-top:1px solid var(--line)}
+.genie-cart-breakdown>div{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:10px}
+.genie-cart-breakdown b{color:var(--ink)}
+.history-error button{margin-left:6px}
+.chat-error .text-link{margin-left:8px}
+:root[data-theme="dark"] .active-filter-chip,:root[data-theme="dark"] .cuisine-chip,:root[data-theme="dark"] .dish-variant-select select,:root[data-theme="dark"] .sticky-menu-cart{background:#292822;color:var(--ink);border-color:#403e37}
+:root[data-theme="dark"] .cuisine-chip.selected{background:#50332e;color:#ffb39e}
+@media(max-width:620px){
+  .sticky-menu-cart{position:fixed;right:12px;bottom:calc(76px + env(safe-area-inset-bottom));left:12px;width:auto;margin:0}
+  .cuisine-preferences{grid-column:1/-1}
+}
