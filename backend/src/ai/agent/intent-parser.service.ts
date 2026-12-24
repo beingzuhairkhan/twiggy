@@ -74,6 +74,8 @@ export class IntentParserService {
     if (
       /\b(?:add|put|include)\b[\s\S]{0,80}\b(?:cart|basket)\b/.test(text)
       || /^\s*(?:add|put|include)\s+(?:(?:this|that|a|an|one|two|three|four|five|six|seven|eight|nine|ten|\d+)\s+)?[a-z][\s\S]{1,120}$/i.test(message)
+      || /^\s*(?:please\s+)?(?:order|buy)\b/i.test(message)
+      || /\b(?:chahiye|lelo|le\s+lo)\b/i.test(text)
     ) {
       intent.wantsToAddToCart = true;
     }

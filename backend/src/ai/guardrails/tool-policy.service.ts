@@ -34,13 +34,16 @@ export class ToolPolicyService {
    */
   assertAgentToolAllowed(
     tool: ToolName,
-    opts: { explicitUserConfirmation: boolean; confirmedCartVersion?: number; currentCartVersion?: number },
+    opts: { explicitUserConfirmation: boolean; allowCartMutation?: boolean; confirmedCartVersion?: number; currentCartVersion?: number },
   ): void {
     if (!AGENT_ALLOWED_TOOLS.includes(tool)) {
       throw new UnauthorizedError(ERROR_CODES.TOOL_POLICY_VIOLATION, `Tool ${tool} is not available to the agent.`);
     }
     if (MODEL_BLOCKED_TOOLS.includes(tool)) {
       throw new UnauthorizedError(ERROR_CODES.TOOL_POLICY_VIOLATION, 'Cancellation must be performed by the user directly.');
+    }
+    if ((tool === 'add_to_cart' || tool === 'preview_order') && opts.allowCartMutation === false) {
+      throw new UnauthorizedError(ERROR_CODES.TOOL_POLICY_VIOLATION, 'The user asked for recommendations, not a cart change.');
     }
     if (tool === 'place_order') {
       if (!opts.explicitUserConfirmation) {

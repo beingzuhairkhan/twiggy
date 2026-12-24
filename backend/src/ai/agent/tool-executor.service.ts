@@ -92,7 +92,7 @@ export class ToolExecutorService {
   async executeForTurn(
     userId: string,
     calls: { name: string; args: Record<string, unknown> }[],
-    policyCtx: { explicitUserConfirmation: boolean; confirmedCartVersion?: number; currentCartVersion?: number },
+    policyCtx: { explicitUserConfirmation: boolean; allowCartMutation?: boolean; confirmedCartVersion?: number; currentCartVersion?: number },
     onTrace?: (trace: ToolTrace, status: 'running' | 'completed' | 'failed', index: number) => void,
   ): Promise<{ results: ToolExecutionResult[]; traces: ToolTrace[] }> {
     const boundedCalls = calls.slice(0, MAX_TOOL_CALLS_PER_TURN);

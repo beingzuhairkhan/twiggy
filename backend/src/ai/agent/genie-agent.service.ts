@@ -312,7 +312,9 @@ export class GenieAgentService {
       defaultBudget: user.defaultBudget,
       name: user.name,
     });
-    const toolDefs = this.buildToolDefinitions();
+    const toolDefs = this.buildToolDefinitions().filter(tool =>
+      intent.wantsToAddToCart || !['add_to_cart', 'preview_order'].includes(tool.name),
+    );
     try {
       let llmResult = await this.providerFactory.complete({
         messages: [
@@ -368,6 +370,7 @@ export class GenieAgentService {
         }
         const executed = await this.toolExecutor.executeForTurn(userId, turnCalls, {
           explicitUserConfirmation: false,
+          allowCartMutation: intent.wantsToAddToCart,
         }, params.onToolTrace);
         turnResults = executed.results;
         toolTraces.push(...executed.traces);
@@ -1261,6 +1264,15 @@ export class GenieAgentService {
       const reply = "I couldn't find a safe available dish for those preferences. I haven't changed your cart.";
       await this.conversationService.setState(conversationId, userId, 'NEEDS_CLARIFICATION');
       return { conversationId, reply, state: 'NEEDS_CLARIFICATION', toolTraces, toolResults };
+    }
+
+    if (!intent.wantsToAddToCart) {
+      const price = typeof selected.price === 'number'
+        ? ` for ${this.formatRupees(Math.round(selected.price * 100))}`
+        : '';
+      const reply = `I found ${selected.dishName} at ${selected.restaurantName}${price}. Say “add ${selected.dishName} to cart” if you want it.`;
+      await this.conversationService.setState(conversationId, userId, 'SEARCHING');
+      return { conversationId, reply, state: 'SEARCHING', toolTraces, toolResults };
     }
 
     const add = await this.executeFollowUpCall(

@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { ApiError, api, money, session, type Cart, type Dish, type Restaurant } from "@/lib/api";
 import { useDebouncedValue } from "@/hooks/use-debounced-value";
 import { FavoriteButton } from "@/components/favorite-button";
-import { PageTitle, Spinner } from "@/components/shell";
+import { PageTitle } from "@/components/shell";
 import { addDishOptimistically, writeCart } from "@/lib/cart-cache";
 import { CART_QUERY_KEY } from "@/hooks/use-cart";
 import { restaurantCoverFor } from "@/components/restaurant-card";
@@ -136,7 +136,7 @@ export function RestaurantDetailView({ id, groupToken }: { id: string; groupToke
     });
   };
 
-  if (loading && !restaurant) return <div className="loading-page"><Spinner/> Loading the menu</div>;
+  if (loading && !restaurant) return <div className="inner-page restaurant-detail-page" role="status" aria-label="Loading restaurant"><div className="restaurant-detail-skeleton"><div/><span/><i/><i/></div><div className="restaurant-grid restaurant-loading">{Array.from({ length: 4 }, (_, index) => <div className="restaurant-skeleton" key={index}><div/><span/><i/><i/></div>)}</div></div>;
   if (!restaurant) return <div className="inner-page restaurant-detail-page"><PageTitle eyebrow="RESTAURANT" title="This menu is unavailable."/>{error && <div className="page-error">{error}</div>}<Link href="/restaurants" className="text-link">← Browse restaurants</Link></div>;
   return <div className="inner-page restaurant-detail-page">
     <div className="detail-hero">
@@ -160,7 +160,7 @@ export function RestaurantDetailView({ id, groupToken }: { id: string; groupToke
           <button className={!category ? "active" : ""} onClick={() => { setPage(1); setCategory(""); }}>All</button>
           {menuCategories.map(value => <button key={value} className={category === value ? "active" : ""} onClick={() => { setPage(1); setCategory(value); }}>{value}</button>)}
         </nav>}
-        {loading ? <div className="loading-page"><Spinner/> Loading dishes</div> : dishGroups.length ? <div className="dish-list">
+        {loading ? <div className="dish-list dish-loading" role="status" aria-label="Loading dishes">{Array.from({ length: 6 }, (_, index) => <div className="dish-skeleton" key={index}><span/><div><i/><i/></div></div>)}</div> : dishGroups.length ? <div className="dish-list">
           {dishGroups.map((group, index) => {
             const dish = group.dishes.find(variant => variant._id === variantSelection[group.key]) ?? group.dishes[0];
             const allergens = Array.isArray(dish.allergens) ? dish.allergens : [];

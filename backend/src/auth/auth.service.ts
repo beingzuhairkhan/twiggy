@@ -53,6 +53,7 @@ export class AuthService {
       phone: dto.phone,
       address: dto.address,
       city: dto.city,
+      dietaryPreference: dto.dietaryPreference,
       defaultBudget: dto.defaultBudget,
       allergens: dto.allergens ?? [],
       role: UserRole.USER,

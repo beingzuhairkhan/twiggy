@@ -115,14 +115,9 @@ export class RestaurantsService {
       { city, limit: 50, openOnly: true },
       profileKey,
     );
-    const otherResult = await this.repository.search(
-      { limit: 50, openOnly: true },
-      profileKey,
+    const restaurants = cityResult.items.filter(
+      restaurant => restaurant.city.trim().toLowerCase() === city,
     );
-    const restaurants = [
-      ...cityResult.items,
-      ...otherResult.items.filter(restaurant => restaurant.city.toLowerCase() !== city),
-    ];
     const candidates: { dish: DishDocument; restaurant: RestaurantView; score: number; reason: string }[] = [];
     for (const restaurant of restaurants) {
       if (!restaurant.isOpen) continue;

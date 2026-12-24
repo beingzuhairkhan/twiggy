@@ -324,3 +324,34 @@ html[data-scroll-mode="page"],body[data-scroll-mode="page"]{height:auto;overflow
   .sticky-menu-cart{right:0;bottom:calc(65px + env(safe-area-inset-bottom));left:0;padding:11px 15px}
   .cuisine-preferences{grid-column:1/-1}
 }
+
+/* Restaurant discovery and Genie polish */
+.restaurant-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.restaurant-card{border-radius:14px;box-shadow:0 2px 10px #29251608}
+.restaurant-card:hover{box-shadow:0 14px 34px #29251614}
+.restaurant-cover{height:174px}
+.restaurant-cover-image{object-fit:cover}
+.restaurant-info{padding:14px 15px 13px}
+.restaurant-head{gap:12px}
+.restaurant-head h3{font-size:15px;line-height:1.25}
+.rating{padding:5px 8px;border-radius:6px;font-size:11px}
+.restaurant-location{margin:5px 0 12px!important;color:var(--muted);font-size:11px!important;text-transform:capitalize}
+.restaurant-price-row{display:flex;justify-content:space-between;gap:8px;margin-bottom:12px;color:#6f6c63;font-size:10px}
+.restaurant-meta{display:grid;grid-template-columns:1fr 1fr auto;align-items:center;gap:8px;padding-top:10px;font-size:10px}
+.meta-dot.is-closed{background:#c86c59}
+.restaurant-detail-skeleton{height:225px;margin-bottom:22px;border-radius:14px;background:linear-gradient(100deg,#efede7 30%,#f7f5f1 50%,#efede7 70%);background-size:200% 100%;animation:shine 1.4s infinite}
+.restaurant-loading{margin-top:12px}
+.dish-skeleton{min-height:104px;padding:14px;display:flex;align-items:center;gap:13px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.dish-skeleton>span{width:70px;height:70px;flex:none;border-radius:8px;background:#f0eee9}
+.dish-skeleton>div{flex:1;display:grid;gap:10px}
+.dish-skeleton i{height:10px;border-radius:6px;background:#f0eee9}
+.dish-skeleton i:last-child{width:62%}
+.genie-layout{grid-template-columns:minmax(180px,19vw) minmax(0,1fr) minmax(275px,23vw)}
+.chat-side{position:sticky;top:65px;align-self:start;height:calc(100vh - 65px);overflow:auto}
+.side-cart-card{min-height:245px}
+.cart-preview-content{text-align:left;padding:17px 2px 5px}
+.cart-preview-content .cart-bag{margin-left:0}
+.restaurant-meta .meta-dot{width:7px;height:7px}
+@media(max-width:1020px){.genie-layout{grid-template-columns:minmax(155px,20vw) minmax(0,1fr) minmax(245px,27vw)}.restaurant-grid{gap:13px}}
+@media(max-width:900px){.genie-layout{grid-template-columns:1fr}.chat-side{position:static;height:auto;overflow:visible}.restaurant-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.restaurant-grid{grid-template-columns:1fr;gap:12px}.restaurant-cover{height:185px}.restaurant-info{padding:13px}.genie-layout{height:auto;min-height:calc(100dvh - 65px)}}
