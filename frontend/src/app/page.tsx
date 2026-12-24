@@ -109,13 +109,16 @@ export default function Home() {
     queryKey: ["discover-pure-veg", vegCandidates.map(item => item.id || item._id)],
     enabled: Boolean(sections),
     staleTime: 300_000,
+    retry: false,
     queryFn: async () => {
-      const verified = await Promise.all(vegCandidates.map(async restaurant => {
-        return await hasVegetarianDish(restaurant, async (restaurantId, page) =>
+      const verified: Restaurant[] = [];
+      for (const restaurant of vegCandidates) {
+        if (await hasVegetarianDish(restaurant, async (restaurantId, page) =>
           api<MenuResponse>(`/api/restaurants/${encodeURIComponent(restaurantId)}/menu?page=${page}&limit=50`),
-        ) ? restaurant : null;
-      }));
-      return verified.filter((restaurant): restaurant is Restaurant => Boolean(restaurant));
+        )) verified.push(restaurant);
+        if (verified.length === 4) break;
+      }
+      return verified;
     },
   });
   const cuisineQuery = useQuery({ queryKey: ["discover-cuisines"], staleTime: 300_000, queryFn: ({ signal }) => api<string[]>("/api/restaurants/categories", { signal }) });
