@@ -64,6 +64,18 @@ export class RestaurantsController {
     return this.restaurantsService.getDiscover(await this.profileOf(req));
   }
 
+  @Get('suggestions')
+  @RateLimitScope('restaurants.suggestions', 30, 60000)
+  async suggestions(
+    @Req() req: Request & { user?: AuthedRequest['user'] },
+    @Query() query: RestaurantSearchQueryDto,
+  ) {
+    return this.restaurantsService.getSuggestions(
+      await this.profileOf(req),
+      this.deliveryLocation(query),
+    );
+  }
+
   @Get(':id')
   @RateLimitScope('restaurants.detail', 60, 60000)
   @ApiParam({ name: 'id', type: String })
@@ -92,7 +104,7 @@ export class RestaurantsController {
   private async profileOf(req: Request & { user?: AuthedRequest['user'] }) {
     if (!req.user) return undefined;
     const user = req.user.profile ?? await this.usersService.getProfile(req.user.userId);
-    return { dietaryPreference: user.dietaryPreference, allergens: user.allergens };
+    return { dietaryPreference: user.dietaryPreference, allergens: user.allergens, city: user.city };
   }
 
   private deliveryLocation(query: { deliveryLat?: number; deliveryLng?: number }) {

@@ -87,6 +87,69 @@ export class RestaurantsService {
     });
   }
 
+  async getSuggestions(
+    profile?: { dietaryPreference?: string; allergens?: string[]; city?: string },
+    deliveryLocation?: { type: 'Point'; coordinates: [number, number] },
+  ) {
+    const hour = new Date().getHours();
+    const period = hour < 11 ? 'morning' : hour < 16 ? 'afternoon' : hour < 21 ? 'evening' : 'night';
+    let weather = 'clear';
+    if (deliveryLocation) {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 2500);
+      try {
+        const [lng, lat] = deliveryLocation.coordinates;
+        const response = await fetch(
+          `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lng}&current=temperature_2m,weather_code`,
+          { signal: controller.signal },
+        );
+        if (response.ok) {
+          const data = await response.json() as { current?: { weather_code?: number } };
+          const code = data.current?.weather_code ?? 0;
+          weather = code >= 51 && code <= 82 ? 'rainy' : code >= 95 ? 'stormy' : code >= 45 && code <= 48 ? 'foggy' : 'clear';
+        }
+      } catch {
+        weather = 'clear';
+      } finally {
+        clearTimeout(timeout);
+      }
+    }
+    const cuisine = weather === 'rainy' || weather === 'stormy'
+      ? 'healthy'
+      : period === 'morning'
+        ? 'cafe'
+        : period === 'afternoon'
+          ? 'north indian'
+          : period === 'evening'
+            ? 'chinese'
+            : 'biryani';
+    const result = await this.search(
+      { city: profile?.city, cuisine, limit: 6, openOnly: true },
+      profile,
+    );
+    return {
+      period,
+      weather,
+      cuisine,
+      reason: weather === 'rainy' || weather === 'stormy'
+        ? 'Warm comfort food is a good fit for rainy weather.'
+        : period === 'morning'
+          ? 'A light breakfast or cafe pick fits the morning.'
+          : period === 'night'
+            ? 'A hearty late-night favourite is a good fit.'
+            : 'A popular meal for this part of the day.',
+      restaurants: result.items,
+      suggestions: [
+        `${cuisine.charAt(0).toUpperCase()}${cuisine.slice(1)} for ${period}`,
+        weather === 'rainy' || weather === 'stormy'
+            ? 'Something warm and comforting'
+            : period === 'night'
+              ? 'A hearty late-night meal'
+              : 'A popular local favourite',
+      ],
+    };
+  }
+
   async getMenu(
     id: string,
     filters: RestaurantSearchFilters & { category?: string },

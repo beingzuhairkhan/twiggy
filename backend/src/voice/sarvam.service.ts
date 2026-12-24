@@ -58,6 +58,7 @@ export class SarvamService implements VoiceProvider {
       const form = new FormData();
       form.append('file', new Blob([new Uint8Array(audio)], { type: contentType }), 'audio.wav');
       form.append('model', 'saarika:v2');
+      form.append('language_code', 'unknown');
       const res = await fetch(`${this.baseUrl}/speech-to-text`, {
         method: 'POST',
         headers: { 'api-subscription-key': this.apiKey ?? '' },
@@ -69,7 +70,11 @@ export class SarvamService implements VoiceProvider {
         throw new AppException(ERROR_CODES.VOICE_PROVIDER_UNAVAILABLE, `Sarvam transcription failed (${res.status}).`, HttpStatus.BAD_GATEWAY, { status: res.status });
       }
       const data = (await res.json()) as { transcript?: string; language_code?: string };
-      return { text: data.transcript ?? '', language: data.language_code ?? 'unknown' };
+      const text = data.transcript ?? '';
+      const language = data.language_code && data.language_code !== 'unknown'
+        ? data.language_code
+        : this.detectLanguage(text);
+      return { text, language };
     } catch (err) {
       if (err instanceof AppException) throw err;
       if (err instanceof Error && err.name === 'AbortError') {
@@ -140,10 +145,13 @@ export class SarvamService implements VoiceProvider {
   detectLanguage(text: string): string {
     // Simple heuristic: Devanagari presence → Hindi; mixed Latin+Hindi keywords → Hinglish.
     if (/[\u0900-\u097F]/.test(text)) return 'hi-IN';
-    const hinglishWords = ['kya', 'hai', 'nahi', 'acha', 'theek', 'mujhe', 'chahiye', 'bhai'];
+    const hinglishWords = [
+      'kya', 'hai', 'nahi', 'acha', 'theek', 'mujhe', 'chahiye', 'bhai', 'kaise', 'kab', 'kyun',
+      'milega', 'chalo', 'do', 'dikhao', 'samajh', 'bhook', 'khana', 'pizza', 'biryani',
+    ];
     const words = text.toLowerCase().split(/\s+/);
     const hinglishHits = words.filter((w) => hinglishWords.includes(w)).length;
-    if (hinglishHits >= 2) return 'hi-IN-hinglish';
+    if (hinglishHits >= 1) return 'hi-IN-hinglish';
     return 'en-IN';
   }
 }

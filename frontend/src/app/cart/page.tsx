@@ -9,6 +9,8 @@ import { PageTitle, Spinner } from "@/components/shell";
 import { CART_QUERY_KEY } from "@/hooks/use-cart";
 import { updateDishQuantityOptimistically, writeCart } from "@/lib/cart-cache";
 
+type GroupCart = { token: string };
+
 export default function CartPage() {
   const client = useQueryClient(); const reduce = useReducedMotion();
   const cartQuery = useQuery({ queryKey: CART_QUERY_KEY, queryFn: () => api<Cart>("/api/cart"), staleTime: 5_000 });
@@ -36,10 +38,19 @@ export default function CartPage() {
     onSuccess: data => writeCart(client, data),
     onError: (_error, _variables, context) => { writeCart(client, context?.previous ?? null); toast.error("Could not clear your cart."); },
   });
+  const share = useMutation({
+    mutationFn: () => api<GroupCart>("/api/group-carts", { method: "POST" }),
+    onSuccess: async group => {
+      const link = `${window.location.origin}/group/${encodeURIComponent(group.token)}`;
+      await navigator.clipboard.writeText(link);
+      toast.success("Group link copied.");
+    },
+    onError: error => toast.error(error instanceof Error ? error.message : "Could not create a group link."),
+  });
   const restaurant = restaurantQuery.data;
   if (cartQuery.isPending) return <div className="loading-page"><Spinner/> Loading your cart</div>;
   if (cartQuery.isError) return <div className="inner-page"><div className="page-error" role="alert">{cartQuery.error.message} <button className="text-link" onClick={() => void cartQuery.refetch()}>Try again</button></div></div>;
-  return <div className="inner-page"><PageTitle eyebrow="YOUR ORDER, YOUR WAY" title="Your cart." subtitle={restaurant?.name ? `A few good things from ${restaurant.name}.` : "A little something for later?"} action={cart?.items.length ? <button className="quiet-button" disabled={clear.isPending} onClick={() => clear.mutate()}>Clear cart</button> : undefined}/>
+  return <div className="inner-page"><PageTitle eyebrow="YOUR ORDER, YOUR WAY" title="Your cart." subtitle={restaurant?.name ? `A few good things from ${restaurant.name}.` : "A little something for later?"} action={cart?.items.length ? <div className="cart-page-actions"><button className="quiet-button" disabled={share.isPending} onClick={() => share.mutate()}>{share.isPending ? "Creating link…" : "Share group link"}</button><button className="quiet-button" disabled={clear.isPending} onClick={() => clear.mutate()}>Clear cart</button></div> : undefined}/>
     {!cart?.items.length ? <div className="empty-state"><div className="empty-art"><UtensilsCrossed size={34}/></div><h2>Your next favourite is out there.</h2><p>Find a restaurant and add a little something good.</p><Link href="/restaurants" className="button button-coral">Explore restaurants <ArrowUpRight size={16}/></Link></div> : <div className="cart-layout"><section className="cart-items-panel"><div className="cart-panel-heading"><div><span className="eyebrow">FROM {restaurant?.name?.toUpperCase() ?? "YOUR RESTAURANT"}</span><h2>The good stuff <span>({cart.items.length})</span></h2></div><span className="cart-open"><i/> {restaurant?.isOpen === false ? "Currently closed" : "Taking orders"}</span></div>
       {cart.items.map(item => <motion.div layout key={item.dishId} className="cart-item" initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}><div className="dish-thumb-placeholder" aria-hidden="true"><UtensilsCrossed size={22}/></div><div className="dish-details"><div className="veg-indicator"><span className={item.isVeg ? "veg" : "nonveg"}/>{item.isVeg ? "VEG" : "NON-VEG"}</div><strong>{item.name}</strong><span>{item.allergens?.length ? `Contains: ${item.allergens.join(", ")}` : "Allergen information was not supplied."}</span>{item.selectedCustomizations && Object.keys(item.selectedCustomizations).length > 0 && <span>Customizations: {Object.entries(item.selectedCustomizations).map(([key, value]) => `${key}: ${value}`).join(", ")}</span>}<b>{money(item.unitPriceSnapshot)}</b></div><div className="qty-control"><button disabled={update.isPending} onClick={() => update.mutate({ id: item.dishId, quantity: item.quantity - 1 })} aria-label={`Remove one ${item.name}`}>−</button><b>{item.quantity}</b><button disabled={update.isPending || item.quantity >= 10} onClick={() => update.mutate({ id: item.dishId, quantity: item.quantity + 1 })} aria-label={`Add one ${item.name}`}>+</button></div></motion.div>)}
       <Link href={restaurant ? `/restaurants/${restaurant._id || restaurant.id}` : "/restaurants"} className="add-more">＋ Add something else</Link><div className="cart-safe-note">Prices and dietary safety are confirmed by the restaurant when you preview your order.</div></section>

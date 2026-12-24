@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { LoaderCircle, Pause, Plus, ShoppingCart, Trash2, Volume2, X } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { API_URL, api, money, session, type Cart } from "@/lib/api";
 import { normalizeGenieMessage } from "@/lib/genie-message";
 import { useGenieStore } from "@/stores/genie.store";
@@ -23,7 +23,7 @@ type SavedConversation = { conversationId: string; title?: string; messages: Mes
 const CHAT_KEY = "twiggy_current_chat_v1";
 const chatStorageKey = () => `${CHAT_KEY}_${session.owner ?? "signed_out"}`;
 
-const suggestions = ["Spicy vegetarian food under ₹300", "Find Jain-friendly restaurants near me", "Something healthy for dinner", "Track my last order"];
+const baseSuggestions = ["Spicy vegetarian food under ₹300", "Find Jain-friendly restaurants near me", "Something healthy for dinner", "Track my last order"];
 
 const displayToolText = (value: string) => value.replace(/<\/?untrusted_data>/gi, "").trim();
 
@@ -185,6 +185,29 @@ function GenieView() {
   const requestController = useRef<AbortController | null>(null);
   const [speaking, setSpeaking] = useState(false);
   const [speechLoading, setSpeechLoading] = useState(false);
+  const suggestionsQuery = useQuery({
+    queryKey: ["genie-suggestions"],
+    staleTime: 60_000,
+    queryFn: async () => {
+      let lat: number | undefined;
+      let lng: number | undefined;
+      try {
+        const position = await new Promise<GeolocationPosition>((resolve, reject) => navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 2500 }));
+        lat = position.coords.latitude;
+        lng = position.coords.longitude;
+      } catch {
+        lat = undefined;
+        lng = undefined;
+      }
+      const params = new URLSearchParams();
+      if (lat !== undefined && lng !== undefined) {
+        params.set("deliveryLat", String(lat));
+        params.set("deliveryLng", String(lng));
+      }
+      return api<{ suggestions: string[] }>(`/api/restaurants/suggestions${params.size ? `?${params}` : ""}`);
+    },
+  });
+  const suggestions = suggestionsQuery.data?.suggestions ?? baseSuggestions;
   useEffect(() => () => { recorder.current?.stop(); stream.current?.getTracks().forEach(track => track.stop()); audio.current?.pause(); requestController.current?.abort(); }, []);
 
   useEffect(() => {
@@ -312,7 +335,8 @@ function GenieView() {
     try {
       const audioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
       stream.current = audioStream; chunks.current = [];
-      const mediaRecorder = new MediaRecorder(audioStream);
+      const mimeType = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find(type => MediaRecorder.isTypeSupported(type));
+      const mediaRecorder = new MediaRecorder(audioStream, mimeType ? { mimeType, audioBitsPerSecond: 128000 } : undefined);
       recorder.current = mediaRecorder;
       mediaRecorder.ondataavailable = event => { if (event.data.size) chunks.current.push(event.data); };
       mediaRecorder.onstop = async () => {
@@ -329,7 +353,7 @@ function GenieView() {
         } catch (cause) { setVoiceNote(cause instanceof Error ? cause.message : "Could not process that recording."); }
         finally { setVoiceBusy(false); }
       };
-      mediaRecorder.start(); recordingStartedAt.current = Date.now(); setRecordingSeconds(0); setRecording(true);
+      mediaRecorder.start(250); recordingStartedAt.current = Date.now(); setRecordingSeconds(0); setRecording(true);
     } catch { setVoiceNote("Microphone access was denied or is unavailable. Check your browser permission and try again."); }
     finally { setAskingMic(false); }
   };

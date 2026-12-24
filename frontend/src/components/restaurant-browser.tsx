@@ -11,6 +11,7 @@ import { api, session, type User } from "@/lib/api";
 const PAGE_SIZE = 24;
 export function RestaurantBrowser() {
   const search = useSearchParams();
+  const groupToken = search.get("group") ?? undefined;
   const [query, setQuery] = useState(search.get("q") || "");
   const [city, setCity] = useState("");
   const [cuisine, setCuisine] = useState("");
@@ -67,6 +68,6 @@ export function RestaurantBrowser() {
     </div>
     {activeFilters.length > 0 && <div className="active-filter-list" aria-label="Active filters">{activeFilters.map(filter => <button type="button" key={filter.label} className="active-filter-chip" onClick={() => { filter.clear(); setPage(1); }}>{filter.label} <span aria-hidden="true">×</span></button>)}<button type="button" className="active-filter-clear" onClick={clear}>Clear all</button></div>}
     {result.isError && <div className="page-error" role="alert">{result.error instanceof Error ? result.error.message : "Could not load restaurants."} <button className="text-link" onClick={() => void result.refetch()}>Try again</button></div>}
-    {result.isPending ? <div className="loading-page"><Spinner/> Finding good food nearby</div> : prioritizedItems.length ? <><div className="restaurant-grid">{visibleItems.map((restaurant, index) => <RestaurantCard key={restaurant.id} restaurant={restaurant} index={(page - 1) * PAGE_SIZE + index}/>)}</div><div className="pagination" aria-label="Restaurant pages"><button className="quiet-button" disabled={page <= 1} onClick={() => setPage(v => v - 1)}>Previous</button><span>Page {page} of {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span><button className="quiet-button" disabled={page * PAGE_SIZE >= total} onClick={() => setPage(v => v + 1)}>Next</button></div></> : <div className="empty-state"><h2>No restaurants match those filters.</h2><p>Try a different search or clear a filter.</p><button className="button button-dark" onClick={clear}>Clear filters</button></div>}
+    {result.isPending ? <div className="loading-page"><Spinner/> Finding good food nearby</div> : prioritizedItems.length ? <><div className="restaurant-grid">{visibleItems.map((restaurant, index) => <RestaurantCard key={restaurant.id} restaurant={restaurant} index={(page - 1) * PAGE_SIZE + index} groupToken={groupToken}/>)}</div><div className="pagination" aria-label="Restaurant pages"><button className="quiet-button" disabled={page <= 1} onClick={() => setPage(v => v - 1)}>Previous</button><span>Page {page} of {Math.max(1, Math.ceil(total / PAGE_SIZE))}</span><button className="quiet-button" disabled={page * PAGE_SIZE >= total} onClick={() => setPage(v => v + 1)}>Next</button></div></> : <div className="empty-state"><h2>No restaurants match those filters.</h2><p>Try a different search or clear a filter.</p><button className="button button-dark" onClick={clear}>Clear filters</button></div>}
   </div>;
 }

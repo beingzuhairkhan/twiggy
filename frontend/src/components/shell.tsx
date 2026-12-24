@@ -18,7 +18,7 @@ const nav = [
   { label: "My orders", href: "/orders", Icon: Clock3 },
 ];
 
-const authRequiredPrefixes = ["/genie", "/cart", "/checkout", "/orders", "/favorites", "/profile", "/settings", "/onboarding"];
+const authRequiredPrefixes = ["/genie", "/cart", "/checkout", "/orders", "/favorites", "/profile", "/settings", "/onboarding", "/group"];
 const requiresAuth = (path: string) => authRequiredPrefixes.some(prefix => path === prefix || path.startsWith(`${prefix}/`));
 
 export function Shell({ children }: { children: React.ReactNode }) {

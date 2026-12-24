@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Search, X } from "lucide-react";
@@ -17,11 +17,15 @@ import { restaurantCoverFor } from "@/components/restaurant-card";
 import { updateDishQuantityOptimistically } from "@/lib/cart-cache";
 
 type MenuResponse = { restaurant: Restaurant; dishes: Dish[]; total: number; page: number; limit: number };
+type GroupCart = { token: string; cart: Cart };
+type AddVariables = { dish: Dish; count: number; customizations: Record<string, string> };
 const PAGE_SIZE = 30;
 
 export default function RestaurantDetail() {
   const queryClient = useQueryClient();
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const groupToken = searchParams.get("group") ?? undefined;
   const { id } = useParams<{ id: string }>();
   const cartQuery = useQuery({ queryKey: CART_QUERY_KEY, queryFn: ({ signal }) => api<Cart>("/api/cart", { signal }), enabled: Boolean(session.access), staleTime: 5_000 });
   const [page, setPage] = useState(1);
@@ -67,22 +71,36 @@ export default function RestaurantDetail() {
     onSuccess: data => writeCart(queryClient, data),
     onError: (cause, _variables, context) => { writeCart(queryClient, context?.previous ?? null); toast.error(cause instanceof Error ? cause.message : "Could not update your cart."); },
   });
-  const addMutation = useMutation({
-    mutationFn: ({ dish, count, customizations }: { dish: Dish; count: number; customizations: Record<string, string> }) =>
-      api<Cart>("/api/cart/items", { method: "POST", body: JSON.stringify({ dishId: dish._id, quantity: count, customizations }) }),
+  const addMutation = useMutation<Cart | GroupCart, Error, AddVariables, { previous: Cart }>({
+    mutationFn: ({ dish, count, customizations }) =>
+      groupToken
+        ? api<GroupCart>(`/api/group-carts/${encodeURIComponent(groupToken)}/items`, { method: "POST", body: JSON.stringify({ dishId: dish._id, quantity: count }) })
+        : api<Cart>("/api/cart/items", { method: "POST", body: JSON.stringify({ dishId: dish._id, quantity: count, customizations }) }),
     onMutate: async ({ dish, count }) => {
       await queryClient.cancelQueries({ queryKey: CART_QUERY_KEY });
       const previous = queryClient.getQueryData<Cart>(CART_QUERY_KEY) ?? null;
-      writeCart(queryClient, addDishOptimistically(previous, dish, count, restaurant?.id || restaurant?._id || id, restaurant?.deliveryFee ?? 0));
+      if (groupToken) {
+        const previousGroup = queryClient.getQueryData<GroupCart>(["group-cart", groupToken]);
+        if (previousGroup?.cart) {
+          queryClient.setQueryData(["group-cart", groupToken], {
+            ...previousGroup,
+            cart: addDishOptimistically(previousGroup.cart, dish, count, restaurant?.id || restaurant?._id || id, restaurant?.deliveryFee ?? 0),
+          });
+        }
+      } else {
+        writeCart(queryClient, addDishOptimistically(previous, dish, count, restaurant?.id || restaurant?._id || id, restaurant?.deliveryFee ?? 0));
+      }
       return { previous };
     },
     onSuccess: (data, variables) => {
-      writeCart(queryClient, data);
+      if (groupToken) queryClient.setQueryData(["group-cart", groupToken], data);
+      else writeCart(queryClient, data as Cart);
       toast.success(`${variables.count} × ${variables.dish.name} added to your cart.`);
       setSelected(null);
     },
     onError: (cause, _variables, context) => {
-      writeCart(queryClient, context?.previous ?? null);
+      if (groupToken) queryClient.invalidateQueries({ queryKey: ["group-cart", groupToken] });
+      else writeCart(queryClient, context?.previous ?? null);
       if (cause instanceof ApiError && cause.status === 401) {
         session.clear();
         promptLogin();
