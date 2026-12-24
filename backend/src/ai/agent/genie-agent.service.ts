@@ -1,5 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { AiProviderFactory } from '../providers/ai-provider.factory';
+import type { AiMessage } from '../providers/ai-provider.interface';
 import { AiProviderError } from '../providers/ai-provider.interface';
 import { ConversationService } from './conversation.service';
 import { AgentStateService, AgentState } from './agent-state.service';
@@ -9,6 +10,7 @@ import { IntentParserService, ParsedIntent } from './intent-parser.service';
 import { UsersService } from '../../users/users.service';
 import { ToolPolicyService } from '../guardrails/tool-policy.service';
 import { EventsService } from '../../events/events.service';
+import { GenieLogger } from './genie-logger';
 
 export interface GenieTurnResult {
   conversationId: string;
@@ -81,7 +83,6 @@ interface MenuDishCandidate {
  */
 @Injectable()
 export class GenieAgentService {
-  private readonly logger = new Logger(GenieAgentService.name);
   private readonly pendingConfirmations = new Map<string, PendingConfirmation>();
 
   constructor(
@@ -113,12 +114,12 @@ export class GenieAgentService {
     });
 
     const intent = this.intentParser.parse(message);
-    this.logger.log(JSON.stringify({
-      event: 'genie.turn',
+    GenieLogger.log('info', 'genie_request', {
       sessionId: convo.conversationId,
-      userMessage: message,
+      userId,
+      userMessage: message.slice(0, 100),
       resolvedIntent: intent,
-    }));
+    });
     const session = await this.conversationService.getAgentContext(convo.conversationId, userId);
     const pending = session.pendingConfirmation as GenieSessionState['pendingConfirmation']
       ?? this.pendingConfirmations.get(convo.conversationId);
@@ -201,6 +202,11 @@ export class GenieAgentService {
         ['pendingConfirmation'],
       );
       const r = results[0];
+      GenieLogger.log(r.ok ? 'info' : 'error', 'order_event', {
+        sessionId: convo.conversationId,
+        orderId: r.ok ? r.result?.orderId : undefined,
+        status: r.ok ? r.result?.status : 'FAILED',
+      });
       const reply = r.ok ? this.formatOrderPlaced(r.result!) : `Sorry, I couldn't place the order: ${r.errorMessage}`;
       await this.conversationService.setState(convo.conversationId, userId, r.ok ? 'ORDER_PLACED' : 'ERROR');
       await this.conversationService.appendMessage(convo.conversationId, userId, {
@@ -307,7 +313,7 @@ export class GenieAgentService {
     });
     const toolDefs = this.buildToolDefinitions();
     try {
-      const llmResult = await this.providerFactory.complete({
+      let llmResult = await this.providerFactory.complete({
         messages: [
           { role: 'system', content: systemPrompt },
           { role: 'system', content: `Conversation so far:\n${contextSummary}` },
@@ -315,6 +321,14 @@ export class GenieAgentService {
         ],
         tools: toolDefs,
         toolChoice: 'required',
+      });
+      GenieLogger.log('info', 'llm_call', {
+        sessionId: convo.conversationId,
+        model: llmResult.model,
+        latencyMs: llmResult.latencyMs,
+        responseType: llmResult.toolCalls.length > 0 ? 'tool_calls' : 'text',
+        inputTokens: llmResult.usage.inputTokens,
+        outputTokens: llmResult.usage.outputTokens,
       });
 
       let cartActionReply: string | undefined;
@@ -337,7 +351,7 @@ export class GenieAgentService {
       let toolResults: GenieTurnResult['toolResults'] = [];
       let reply = llmResult.content;
       let autoAddedToCart = false;
-      let turnCalls: { name: string; args: Record<string, unknown> }[] = [];
+      let turnCalls: { id?: string; name: string; args: Record<string, unknown> }[] = [];
       let turnResults: ToolExecutionResult[] = [];
 
       if (modelToolCalls.length > 0) {
@@ -346,7 +360,7 @@ export class GenieAgentService {
           try { args = JSON.parse(tc.arguments) as Record<string, unknown>; } catch { args = {}; }
           // Never allow model-supplied userId
           delete args.userId;
-          return { name: tc.name, args };
+          return { id: tc.id, name: tc.name, args };
         });
         for (const call of turnCalls) {
           this.events.emitToUser(userId, 'agent.tool.started', { tool: call.name, conversationId: convo.conversationId });
@@ -363,6 +377,34 @@ export class GenieAgentService {
             latencyMs: trace.latencyMs,
           });
         }
+
+        const feedbackMessages: AiMessage[] = [
+          { role: 'system', content: systemPrompt },
+          { role: 'system', content: `Conversation so far:\n${contextSummary}` },
+          { role: 'user', content: message },
+          { role: 'assistant', content: llmResult.content, toolCalls: modelToolCalls },
+          ...turnCalls.map((call, index) => ({
+            role: 'tool' as const,
+            content: JSON.stringify(turnResults[index]?.ok
+              ? turnResults[index].result
+              : { errorCode: turnResults[index]?.errorCode, error: turnResults[index]?.errorMessage }),
+            toolCallId: call.id,
+            toolName: call.name,
+          })),
+        ];
+        llmResult = await this.providerFactory.complete({
+          messages: feedbackMessages,
+          tools: toolDefs,
+          toolChoice: 'auto',
+        });
+        GenieLogger.log('info', 'llm_call', {
+          sessionId: convo.conversationId,
+          model: llmResult.model,
+          latencyMs: llmResult.latencyMs,
+          responseType: llmResult.toolCalls.length > 0 ? 'tool_calls' : 'text',
+          inputTokens: llmResult.usage.inputTokens,
+          outputTokens: llmResult.usage.outputTokens,
+        });
 
         // If preview_order succeeded, store pending confirmation
         const previewIdx = turnCalls.findIndex((c) => c.name === 'preview_order');
@@ -572,13 +614,21 @@ export class GenieAgentService {
           this.events.emitToUser(userId, 'agent.message.delta', { conversationId: convo.conversationId, content: fallback.reply });
           return fallback;
         } catch (fallbackError) {
-          this.logger.error(`Genie deterministic fallback failed: ${fallbackError instanceof Error ? fallbackError.message : fallbackError}`);
+          GenieLogger.log('warn', 'llm_call', {
+            sessionId: convo.conversationId,
+            status: 'fallback',
+            error: fallbackError instanceof Error ? fallbackError.message : 'unknown',
+          });
         }
       }
       const msg = err instanceof AiProviderError
         ? `AI provider unavailable (${err.provider}). Please try again shortly.`
         : 'Sorry, something went wrong processing your request.';
-      this.logger.error(`Genie agent error: ${err instanceof Error ? err.message : err}`);
+      GenieLogger.log('error', 'llm_call', {
+        sessionId: convo.conversationId,
+        status: 'failed',
+        error: err instanceof Error ? err.message : 'unknown',
+      });
       await this.conversationService.setState(convo.conversationId, userId, 'ERROR');
       await this.conversationService.appendMessage(convo.conversationId, userId, {
         role: 'assistant',
@@ -879,8 +929,19 @@ export class GenieAgentService {
         result.ok
           ? this.menuDishCandidates(result.result ?? {}, restaurants[index], query, false)
           : []);
-      const unique = candidates.filter((option, index, all) =>
-        all.findIndex(candidate => candidate.dishId === option.dishId) === index);
+      const deduplicated = new Map<string, MenuDishCandidate>();
+      for (const option of candidates) {
+        const key = `${option.restaurantId}|${this.normalizeDishName(option.dishName)}`;
+        const existing = deduplicated.get(key);
+        if (!existing ||
+          (option.rating ?? 0) > (existing.rating ?? 0) ||
+          ((option.rating ?? 0) === (existing.rating ?? 0) && (option.price ?? Number.MAX_SAFE_INTEGER) < (existing.price ?? Number.MAX_SAFE_INTEGER))) {
+          deduplicated.set(key, option);
+        }
+      }
+      const unique = [...deduplicated.values()]
+        .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0) || (a.price ?? Number.MAX_SAFE_INTEGER) - (b.price ?? Number.MAX_SAFE_INTEGER))
+        .slice(0, 5);
       if (unique.length === 0) {
         const reply = `I couldn't find an available exact match for "${query}". I haven't changed your cart.`;
         await this.conversationService.setState(conversationId, userId, 'NEEDS_CLARIFICATION');
@@ -983,10 +1044,11 @@ export class GenieAgentService {
       toolTraces.push(...view.traces);
       const viewResult = view.results[0];
       if (!viewResult?.ok) {
-        await this.conversationService.clearAgentContextKeys(conversationId, userId, ['pendingAction']);
-        const reply = 'I could not read your cart safely. Please try again.';
-        await this.conversationService.setState(conversationId, userId, 'ERROR');
-        return { conversationId, reply, state: 'ERROR', toolTraces, toolResults };
+        GenieLogger.log('warn', 'tool_call', {
+          tool: 'view_cart',
+          status: 'fallback',
+          errorCode: viewResult?.errorCode,
+        });
       }
       const currentTotalPaise = viewResult?.ok && typeof viewResult.result?.total === 'number'
         ? Math.round(viewResult.result.total * 100)
@@ -1321,15 +1383,6 @@ export class GenieAgentService {
         ? (trace, status, index) => onToolTrace(trace, status, traceOffset + index)
         : undefined,
     );
-    this.logger.log(JSON.stringify({
-      event: 'genie.tool',
-      sessionId: conversationId,
-      tool: call.name,
-      args: call.args,
-      ok: execution.results[0]?.ok ?? false,
-      errorCode: execution.results[0]?.errorCode,
-      latencyMs: execution.traces[0]?.latencyMs,
-    }));
     for (const trace of execution.traces) {
       this.events.emitToUser(userId, 'agent.tool.completed', {
         tool: trace.tool,

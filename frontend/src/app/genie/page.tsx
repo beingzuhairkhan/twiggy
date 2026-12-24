@@ -312,8 +312,9 @@ function GenieView() {
     audio.current?.pause(); setSpeaking(false);
     setText(""); setError(""); setMessages(current => [...current, { role: "user", content: message }, { role: "assistant", content: "", traces: [] }]); setBusy(true);
     const controller = new AbortController(); requestController.current = controller;
+    const requestId = crypto.randomUUID();
     try {
-      const response = await fetch(`${API_URL}/api/voice/chat/stream`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access}`, Accept: "text/event-stream" }, body: JSON.stringify({ message, ...(conversation ? { conversationId: conversation } : {}) }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]) });
+      const response = await fetch(`${API_URL}/api/voice/chat/stream`, { method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access}`, Accept: "text/event-stream", "x-request-id": requestId }, body: JSON.stringify({ message, ...(conversation ? { conversationId: conversation } : {}) }), signal: AbortSignal.any([controller.signal, AbortSignal.timeout(120000)]) });
       if (!response.ok || !response.body) { const body = await response.json().catch(() => null); throw new Error(body?.message || body?.error?.message || "Genie could not answer just now."); }
       const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; let result: { conversationId: string; reply: string; toolTraces: Trace[]; toolResults?: GenieResult[] } | undefined;
       while (true) {
@@ -324,7 +325,7 @@ function GenieView() {
           const data = JSON.parse(payload);
           if (event === "tool_trace") setMessages(current => current.map((item, index) => { if (index !== current.length - 1) return item; const trace = data as Trace; const traces = [...(item.traces || [])]; const existing = traces.findIndex(entry => entry.id && entry.id === trace.id); if (existing < 0) traces.push(trace); else traces[existing] = { ...traces[existing], ...trace }; return { ...item, traces }; }));
           if (event === "message") result = data as typeof result;
-          if (event === "error") throw new Error(data.message || "Genie could not answer just now.");
+          if (event === "error") throw new Error(`${data.message || "Genie could not answer just now."}${data.requestId ? ` (request ${String(data.requestId).slice(0, 8)})` : ""}`);
         }
       }
       if (!result) throw new Error("The Genie stream ended before the answer arrived.");
@@ -332,7 +333,7 @@ function GenieView() {
       setMessages(current => current.map((item, index) => index === current.length - 1 ? { ...item, content: result!.reply, traces: result!.toolTraces, cards: result!.toolResults } : item));
       if (!applyToolCart(result.toolResults) && result.toolResults?.some(tool => tool.ok && tool.tool === "place_order")) refreshCart();
       void refreshHistory();
-    } catch (cause) { setText(message); if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(cause instanceof Error ? cause.message : "Genie could not answer just now."); else setMessages(current => current.slice(0, -1)); }
+    } catch (cause) { setText(message); if (!(cause instanceof DOMException && cause.name === "AbortError")) setError(`${cause instanceof Error ? cause.message : "Genie could not answer just now."} (request ${requestId.slice(0, 8)})`); else setMessages(current => current.slice(0, -1)); }
     finally { if (requestController.current === controller) requestController.current = null; setBusy(false); }
   };
 

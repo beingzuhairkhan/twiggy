@@ -128,6 +128,7 @@ export class VoiceController {
   @HttpCode(200)
   @ApiOperation({ summary: 'Run a Genie turn and stream its real result and tool traces as SSE' })
   async chatStream(@Req() req: AuthedRequest, @Body() dto: AgentMessageDto, @Res() response: Response): Promise<void> {
+    const requestId = (req as AuthedRequest & { requestId?: string }).requestId;
     response.status(200);
     response.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
     response.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -155,7 +156,10 @@ export class VoiceController {
       emit('message', result);
     } catch (error) {
       this.logger.error('Streaming Genie turn failed', error instanceof Error ? error.stack : undefined);
-      emit('error', { message: 'Genie could not complete this request. Please try again.' });
+      emit('error', {
+        message: 'Genie could not complete this request. Please try again.',
+        requestId,
+      });
     } finally {
       if (connected && !response.destroyed) response.end();
     }

@@ -295,23 +295,19 @@ export class McpToolRegistryService {
     if ((deliveryLat === undefined) !== (deliveryLng === undefined)) {
       throw new AppException('VALIDATION_ERROR', 'Both deliveryLat and deliveryLng are required.', 400);
     }
-    let deliveryLocation: { type: 'Point'; coordinates: [number, number] } | undefined;
-    if (deliveryLat !== undefined && deliveryLng !== undefined) {
-      deliveryLocation = { type: 'Point', coordinates: [deliveryLng, deliveryLat] };
-    }
-    const restaurant = await this.restaurantsService.getById(args.restaurantId as string, deliveryLocation);
     const page = (args.page as number | undefined) ?? 1;
     const limit = Math.min((args.limit as number | undefined) ?? 10, 50);
-    const menu = await this.restaurantsRepository.findDishesPageForRestaurant(args.restaurantId as string, {
+    const menu = await this.restaurantsService.getMenu(args.restaurantId as string, {
       q: args.q as string | undefined,
       category: args.category as string | undefined,
       maxPrice: args.maxPrice !== undefined ? Number(args.maxPrice) * 100 : undefined,
-      dietaryPreference: profile.dietaryPreference,
-      allergens: profile.allergens,
       page,
       limit,
-    });
-    const safe = menu.items;
+      deliveryLat,
+      deliveryLng,
+    }, profile);
+    const safe = menu.dishes;
+    const restaurant = menu.restaurant;
     return {
       restaurant: {
         id: restaurant.id,

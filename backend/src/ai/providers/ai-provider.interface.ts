@@ -3,6 +3,7 @@ export interface AiMessage {
   content: string;
   toolCallId?: string;
   toolName?: string;
+  toolCalls?: ToolCallRequest[];
 }
 
 export interface ToolDefinition {

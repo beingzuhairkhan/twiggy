@@ -38,10 +38,34 @@ export class GeminiProvider implements AiProvider {
       const system = request.messages.filter((m) => m.role === 'system').map((m) => m.content).join('\n');
       const contents = request.messages
         .filter((m) => m.role !== 'system')
-        .map((m) => ({
-          role: m.role === 'assistant' ? 'model' : 'user',
-          parts: [{ text: m.content }],
-        }));
+        .map((m) => {
+          if (m.role === 'assistant' && m.toolCalls?.length) {
+            return {
+              role: 'model',
+              parts: m.toolCalls.map(tool => ({
+                functionCall: { name: tool.name, args: JSON.parse(tool.arguments) as Record<string, unknown> },
+              })),
+            };
+          }
+          if (m.role === 'tool') {
+            let response: Record<string, unknown>;
+            try { response = JSON.parse(m.content) as Record<string, unknown>; }
+            catch { response = { result: m.content }; }
+            return {
+              role: 'user',
+              parts: [{
+                functionResponse: {
+                  name: m.toolName ?? 'tool',
+                  response,
+                },
+              }],
+            };
+          }
+          return {
+            role: m.role === 'assistant' ? 'model' : 'user',
+            parts: [{ text: m.content }],
+          };
+        });
 
       const res = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${this.model}:generateContent`,

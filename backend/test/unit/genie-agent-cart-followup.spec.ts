@@ -182,7 +182,7 @@ describe('Genie multi-turn server state', () => {
     expect(result.reply).toContain('Added');
   });
 
-  it('returns options for multiple fuzzy matches and never locks to one restaurant', async () => {
+  it('deduplicates same-restaurant fuzzy variants and adds the best match', async () => {
     const { agent, executeForTurn, state } = createAgent([
       searchResponse(),
       {
@@ -195,11 +195,15 @@ describe('Genie multi-turn server state', () => {
         } }],
         traces: [],
       },
+      viewResponse(),
+      addResponse(184),
+      viewResponse(184),
+      previewResponse(),
     ]);
     const result = await agent.handleMessage({ userId: 'user-1', message: 'Add Butter Chicken (Special)' });
-    expect(executeForTurn).toHaveBeenCalledTimes(2);
-    expect(result.toolResults?.map(tool => tool.tool)).toContain('options');
-    expect((state.lastOptions as unknown[]).length).toBe(2);
+    expect(executeForTurn).toHaveBeenCalledTimes(6);
+    expect(result.reply).toContain('Added');
+    expect(state.lastOptions).toBeUndefined();
   });
 
   it('does not place or add when confirmation has no pending state', async () => {
