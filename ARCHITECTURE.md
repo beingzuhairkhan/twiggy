@@ -2,13 +2,15 @@
 
 ```mermaid
 flowchart LR
-  UI[Next.js customer UI] -->|REST + SSE| API[NestJS API]
-  Chat[Genie chat] --> Agent[Genie agent]
+  User[User] --> UI[Genie customer UI]
+  User --> Client[Claude Desktop / Cursor MCP client]
+  UI -->|REST + SSE| Agent[Genie agent]
   Agent --> Registry[MCP tool registry]
-  MCPClient[External MCP client] -->|Bearer token, /mcp| Registry
-  Registry --> Commerce[Restaurant, menu, cart, order services]
+  Client -->|POST /mcp + Bearer token| Server[MCP server]
+  Server --> Registry
+  Registry --> Commerce[Commerce API and services]
   Commerce --> DB[(MongoDB)]
-  API --> Cache[(Redis)]
+  Commerce --> Cache[(Redis)]
   Agent --> LLM[Groq / Gemini provider fallback]
   Commerce --> Guard[Code guardrails + confirmations]
 ```
@@ -25,12 +27,12 @@ flowchart LR
 
 | Entity | Purpose | Key relations/state |
 | --- | --- | --- |
-| User | Login and saved preferences | Dietary preference, allergens, city, budget |
-| Restaurant | Discoverable merchant | City, cuisine, open/closed status, delivery estimates |
-| Menu dish | Purchasable item | Restaurant, price, veg flag, allergens, availability |
-| Cart | Mutable user basket | User, restaurant, dish quantities, version |
+| User | Login and saved preferences | `id`, name, email, city, dietary preference, allergens, default budget |
+| Restaurant | Discoverable merchant | `id`, name, city, cuisine, rating, open status, ETA |
+| Dish | Purchasable menu item | `id`, restaurant ID, name, price, veg flag, allergens, availability |
+| Cart | Mutable user basket | `id`, user ID, restaurant ID, dish IDs/quantities, subtotal, version |
 | Confirmation | Short-lived preview authorization | User, cart version, pricing snapshot, expiry, single-use ID |
-| Order | Placed purchase and lifecycle | User, cart snapshot, status, transition history |
+| Order | Placed purchase and lifecycle | `id`, user ID, restaurant ID, item snapshot, total, status, transition history |
 | Conversation | Genie turns and agent context | User, messages, last suggestion, pending action/confirmation |
 
 ## Trade-offs and safeguards

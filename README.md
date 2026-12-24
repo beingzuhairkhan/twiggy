@@ -11,9 +11,25 @@ AI-assisted food discovery and ordering. The backend is NestJS with MongoDB and 
 
 ## Local setup
 
-1. Copy `backend/.env.example` to `backend/.env` and fill local MongoDB/Redis and provider settings. The example file is present; it contains variable names and blank key values, not credentials.
-2. From `backend/`, run `npm install`, then `npm run start:dev`.
-3. From `frontend/`, set `NEXT_PUBLIC_API_URL` to the backend origin, run `npm install`, then `npm run dev`.
+1. Copy the example env file and fill local MongoDB/Redis and provider settings. It contains placeholders only, no real secrets.
+2. Install dependencies and start the backend:
+
+   ```sh
+   cp backend/.env.example backend/.env
+   cd backend
+   npm install
+   npm run start:dev
+   ```
+
+3. In another terminal, set `NEXT_PUBLIC_API_URL` to the backend origin, then start the frontend:
+
+   ```sh
+   cd frontend
+   npm install
+   npm run dev
+   ```
+
+The env template is [backend/.env.example](backend/.env.example).
 
 ## Evaluation access and MCP
 
@@ -26,6 +42,41 @@ curl -i -X POST https://twiggy-awvb.onrender.com/api/eval/token \
 ```
 
 Use the returned token as `Authorization: Bearer <token>`. Send MCP `initialize`, then `notifications/initialized`, then `tools/list` or `tools/call` to `/mcp`. The exact tools are `search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, and `cancel_order`.
+
+### Add it to an MCP client
+
+Paste the token returned by the curl command into `YOUR_EVAL_TOKEN` in the local client config. Do not commit a real token.
+
+**Cursor** — add this to project `.cursor/mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "url": "https://twiggy-awvb.onrender.com/mcp",
+      "headers": { "Authorization": "Bearer YOUR_EVAL_TOKEN" }
+    }
+  }
+}
+```
+
+**Claude Desktop** — add this server entry to `claude_desktop_config.json` (the local `mcp-remote` bridge forwards the bearer header):
+
+```json
+{
+  "mcpServers": {
+    "twiggy-genie": {
+      "command": "npx",
+      "args": [
+        "-y", "mcp-remote", "https://twiggy-awvb.onrender.com/mcp",
+        "--header", "Authorization: Bearer YOUR_EVAL_TOKEN"
+      ]
+    }
+  }
+}
+```
+
+Restart or reload the MCP client after saving its local config.
 
 **Deployment setting:** `EVAL_TOKEN_ENABLED=true` must be set in Render to allow public evaluation-token creation. Keep it disabled when evaluator access is not needed.
 
