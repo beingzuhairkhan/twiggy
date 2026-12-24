@@ -42,7 +42,7 @@ export class SignupDto {
 
   @IsOptional()
   @IsNumber()
-  @Min(1000)
+  @Min(1)
   @Max(10000000)
   defaultBudget?: number;
 }
@@ -104,7 +104,7 @@ export class UpdateProfileDto {
 
   @IsOptional()
   @IsNumber()
-  @Min(1000)
+  @Min(1)
   @Max(10000000)
   defaultBudget?: number;
 
