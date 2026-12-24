@@ -109,18 +109,18 @@ The previous “7 confirmation bypasses” count was a measurement bug: a single
 
 ## AI Usage Log
 
-Ye project AI ki madad se banaya gaya hai. Project banane me AI ka use:
+This project was built with AI assistance. Here is how AI was used:
 
-| Kaam | AI use hua? | Kaise |
+| Activity | AI used? | How |
 |---|---|---|
-| Planning / architecture sochna | Haan | AI se discuss karke design final kiya. |
-| Backend code (NestJS, MCP tools, guardrails) | Haan, zyada | AI ne code likhne me madad ki; maine review karke chalaya aur test kiya. |
-| Frontend UI (Next.js pages, Genie chat) | Haan, zyada | AI ne UI banane me madad ki; maine dekh kar sudhar karwaye. |
-| Bug fix aur testing | Haan | AI se tests aur live checks karwaye; failures pehchaan kar fixes karwaye. |
-| Dataset samajhna, eval script | Haan | AI ki madad se. |
-| Deploy (Render), env set karna, live check | Nahi | Maine khud kiya. |
-| Final faisla kya rakhna hai, kya hatana hai | Nahi | Maine khud liya. |
+| Planning and architecture | Yes | Discussed options with AI and finalized the design. |
+| Backend code (NestJS, MCP tools, guardrails) | Yes, extensively | AI helped write code; I reviewed, ran, and tested it. |
+| Frontend UI (Next.js pages, Genie chat) | Yes, extensively | AI helped build the UI; I reviewed it and requested changes. |
+| Bug fixes and testing | Yes | AI helped run tests and live checks; I identified failures and requested fixes. |
+| Dataset review and evaluation script | Yes | Used AI assistance. |
+| Deployment (Render), environment setup, live checks | No | I handled these myself. |
+| Final decisions about what to keep or remove | No | I made these decisions myself. |
 
-Tools used: Cursor and OpenAI Codex in ChatGPT for planning, prompts, code, and review. Claude/Copilot ka use is project ke liye verify nahi hai, isliye unhe listed tools me include nahi kiya.
+Tools used: Cursor and OpenAI Codex in ChatGPT for planning, prompts, code, and review. Claude and GitHub Copilot are not listed because their use on this project has not been verified.
 
-Andaz se code ka bada hissa AI ne likhne me madad ki. Maine review kiya, backend tests aur live checks chalaye, aur failures/partial results ko docs me waise hi rakha.
+AI helped write a substantial portion of the code. I reviewed the work, ran backend tests and live checks, and documented failures and partial results as they were.
