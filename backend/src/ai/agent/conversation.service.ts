@@ -119,6 +119,39 @@ export class ConversationService {
     );
   }
 
+  async getAgentContext(conversationId: string, userId: string): Promise<Record<string, unknown>> {
+    const convo = await this.conversationModel
+      .findOne({ conversationId, userId: new Types.ObjectId(userId) })
+      .select('agentContext');
+    return (convo?.agentContext ?? {}) as Record<string, unknown>;
+  }
+
+  async mergeAgentContext(
+    conversationId: string,
+    userId: string,
+    patch: Record<string, unknown>,
+  ): Promise<void> {
+    const set = Object.fromEntries(
+      Object.entries(patch).map(([key, value]) => [`agentContext.${key}`, value]),
+    );
+    await this.conversationModel.updateOne(
+      { conversationId, userId: new Types.ObjectId(userId) },
+      { $set: { ...set, lastActivityAt: new Date() } },
+    );
+  }
+
+  async clearAgentContextKeys(
+    conversationId: string,
+    userId: string,
+    keys: string[],
+  ): Promise<void> {
+    const unset = Object.fromEntries(keys.map(key => [`agentContext.${key}`, 1]));
+    await this.conversationModel.updateOne(
+      { conversationId, userId: new Types.ObjectId(userId) },
+      { $unset: unset, $set: { lastActivityAt: new Date() } },
+    );
+  }
+
   async getContext(conversationId: string, userId: string, limit = 20): Promise<ConversationMessage[]> {
     const convo = await this.conversationModel
       .findOne({ conversationId, userId: new Types.ObjectId(userId) })

@@ -77,7 +77,7 @@ export class IntentParserService {
     ) {
       intent.wantsToAddToCart = true;
     }
-    if (/\b(yes|confirm|place (the )?order|go ahead|do it)\b/.test(text) && text.length < 120) intent.wantsToConfirm = true;
+    if (/\b(yes|confirm|place (the )?order|go ahead|do it|haan|ha)\b/.test(text) && text.length < 120) intent.wantsToConfirm = true;
     if (/\b(cancel)\b/.test(text)) intent.wantsToCancel = true;
 
     if (/^(?:make it|set it to)\s+(?:one|two|three|four|five|\d+)$/i.test(message.trim())) {

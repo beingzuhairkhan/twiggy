@@ -20,7 +20,6 @@ import { RateLimiterService } from '../common/guards/rate-limiter.service';
 
 type McpToolHandler = (args: Record<string, unknown>, userId: string) => Promise<Record<string, unknown>>;
 
-const DIETS = ['veg', 'jain', 'eggetarian', 'nonveg'] as const;
 const TOOL_OUTPUT_SCHEMA = z.object({}).passthrough();
 
 @Injectable()
@@ -63,12 +62,11 @@ export class McpToolRegistryService {
       { instructions: 'Twiggy Genie: discover restaurants, manage cart, and place food orders. All guardrails enforced server-side.' },
     );
 
-    const self = this;
     const run = (toolName: string, handler: McpToolHandler) =>
       async (args: Record<string, unknown>): Promise<CallToolResult> => {
         try {
-          const rateKey = await self.rateLimiter.userKey(`mcp-tool:${toolName}`, userId);
-          const rate = await self.rateLimiter.consume(rateKey, 60, 60000);
+          const rateKey = await this.rateLimiter.userKey(`mcp-tool:${toolName}`, userId);
+          const rate = await this.rateLimiter.consume(rateKey, 60, 60000);
           if (!rate.allowed) {
             return {
               content: [{ type: 'text', text: JSON.stringify({ error: { code: 'RATE_LIMITED', message: 'Tool rate limit exceeded.', retryAfterSec: rate.retryAfterSec } }) }],
@@ -77,14 +75,14 @@ export class McpToolRegistryService {
             };
           }
           const result = await handler(args, userId);
-          return self.toToolResponse(result);
+          return this.toToolResponse(result);
         } catch (err) {
           if (err instanceof AppException) {
-            return self.toToolError(err.code, err.message);
+            return this.toToolError(err.code, err.message);
           }
           const code = (err as { code?: string }).code ?? 'INTERNAL_ERROR';
           const message = err instanceof Error ? err.message : 'Tool execution failed.';
-          return self.toToolError(code, message);
+          return this.toToolError(code, message);
         }
       };
     // SDK's registerTool has deeply generic types; cast keeps our uniform handler shape.
@@ -165,7 +163,7 @@ export class McpToolRegistryService {
         inputSchema: {},
         outputSchema: TOOL_OUTPUT_SCHEMA as unknown as Record<string, unknown>,
       },
-      run('view_cart', async (_args) => this.viewCart(userId)),
+      run('view_cart', async () => this.viewCart(userId)),
     );
 
     // Tool 5: preview_order
@@ -370,6 +368,7 @@ export class McpToolRegistryService {
 
   private cartView(cart: NonNullable<Awaited<ReturnType<CartService['getCart']>>>): Record<string, unknown> {
     return {
+      cartId: String(cart._id),
       restaurantId: cart.restaurantId ? String(cart.restaurantId) : null,
       items: cart.items.map((i) => ({
         dishId: String(i.dishId),
