@@ -11,8 +11,7 @@ import { RestaurantCard } from "@/components/restaurant-card";
 import { Spinner } from "@/components/shell";
 import { deduplicateDiscoverFeeds, hasVegetarianDish, type DiscoverFeeds } from "@/services/restaurant.service";
 import { useAuthStore } from "@/stores/auth.store";
-import { CART_QUERY_KEY } from "@/hooks/use-cart";
-import { addDishOptimistically, writeCart } from "@/lib/cart-cache";
+import { writeCart } from "@/lib/cart-cache";
 import foodDeliveryAnimation from "./food-delivery-animation.json";
 
 type MenuResponse = { dishes: Dish[]; total: number };
@@ -63,6 +62,7 @@ export default function Home() {
   const searchParams = useSearchParams();
   const client = useQueryClient();
   const [prompt, setPrompt] = useState("");
+  const [suggestionAddState, setSuggestionAddState] = useState<Record<string, "adding" | "added">>({});
   const selectedCuisine = searchParams.get("q")?.trim().toLowerCase() ?? "";
   const data = useQuery({ queryKey: ["discover-feeds"], staleTime: 60_000, queryFn: () => api<DiscoverFeeds>("/api/restaurants/discover") });
   const feeds = data.data;
@@ -84,22 +84,25 @@ export default function Home() {
       method: "POST",
       body: JSON.stringify({ dishId: dish.dishId, quantity: 1 }),
     }),
-    onMutate: async dish => {
-      await client.cancelQueries({ queryKey: CART_QUERY_KEY });
-      const previous = client.getQueryData<Cart>(CART_QUERY_KEY) ?? null;
-      writeCart(client, addDishOptimistically(previous, {
-        _id: dish.dishId,
-        name: dish.name,
-        price: dish.pricePaise,
-        allergens: dish.allergens,
-        isVeg: dish.isVeg,
-        spiceLevel: dish.spiceLevel,
-      }, 1, dish.restaurantId, 0));
-      return { previous };
+    onSuccess: (data, dish) => {
+      writeCart(client, data);
+      setSuggestionAddState(current => ({ ...current, [dish.dishId]: "added" }));
+      window.setTimeout(() => {
+        setSuggestionAddState(current => {
+          if (current[dish.dishId] !== "added") return current;
+          const next = { ...current };
+          delete next[dish.dishId];
+          return next;
+        });
+      }, 1200);
+      toast.success("Added to your cart.");
     },
-    onSuccess: data => { writeCart(client, data); toast.success("Added to your cart."); },
-    onError: (error, _dish, context) => {
-      writeCart(client, context?.previous ?? null);
+    onError: (error, dish) => {
+      setSuggestionAddState(current => {
+        const next = { ...current };
+        delete next[dish.dishId];
+        return next;
+      });
       toast.error(error instanceof Error ? error.message : "Could not add this dish.");
     },
   });
@@ -129,12 +132,13 @@ export default function Home() {
       router.push(`/login?next=${encodeURIComponent("/")}`);
       return;
     }
+    setSuggestionAddState(current => ({ ...current, [dish.dishId]: "adding" }));
     addSuggestion.mutate(dish);
   };
   const section = (eyebrow: string, title: string, items: Restaurant[] | undefined, href: string, pending = data.isPending, showCityNote = false) => <section className="restaurant-section"><div className="section-heading"><div><div className="eyebrow">{eyebrow}</div><h2>{title}</h2></div><Link href={href} className="text-link">See all <ArrowRight size={15}/></Link></div>{showCityNote && selectedCity && <p className="discover-city-note"><MapPin size={14}/>{selectedCity} first</p>}{pending ? <div className="loading-page"><Spinner/> Finding live restaurant picks</div> : items?.length ? <div className="restaurant-grid">{items.slice(0, 4).map((item, index) => <RestaurantCard key={item.id || item._id} restaurant={item} index={index} discoverHome/>)}</div> : <div className="discover-empty-note"><CircleAlert size={17}/><span>No matching restaurants are available right now.</span></div>}</section>;
   return <div className="discover-page"><section className="hero"><div className="hero-copy"><div className="eyebrow">A LITTLE MAGIC FOR YOUR NEXT MEAL</div><h1>Good food.<br/><em>Great mood.</em><br/>One Genie.</h1><p>Tell Genie what you’re craving. We’ll find the perfect meal.</p><div className="hero-prompt"><Search size={19}/><Sparkles size={16} className="discover-search-sparkle"/><input value={prompt} onChange={event => setPrompt(event.target.value)} onKeyDown={event => { if (event.key === "Enter") ask(prompt); }} aria-label="Describe what you are craving" placeholder="What are you in the mood for?"/><button className="voice-small" aria-label="Open voice ordering" onClick={() => router.push("/genie?voice=1")}><Mic size={19} strokeWidth={2.2}/></button><button className="prompt-send" aria-label="Ask Genie" onClick={() => ask(prompt)}><ArrowUpRight size={19}/></button></div><div className="prompt-suggestions">{prompts.map(value => { const Icon = promptIcon(value); return <button key={value} onClick={() => ask(value)}><Icon size={15} strokeWidth={2}/>{value}</button>; })}</div></div><div className="hero-art" aria-label="Animated food plate"><div className="hero-art-caption"><span>FRESHLY MADE</span><strong>MADE FOR YOU</strong></div><div className="hero-lottie"><Lottie src={foodDeliveryAnimation} loop autoplay /></div></div></section>
     <section className="category-section"><div className="section-heading"><div><div className="eyebrow">FROM YOUR LIVE MENU</div><h2>What sounds <em>good?</em></h2></div><Link href="/restaurants" className="text-link"><span>All restaurants</span><ArrowRight size={15}/></Link></div>{cuisineQuery.isError ? <div className="page-error" role="alert"><CircleAlert size={16}/> Could not load cuisine categories. <button className="discover-retry" onClick={() => void cuisineQuery.refetch()}><RefreshCw size={13}/> Retry</button></div> : cuisineQuery.isPending ? <div className="loading-page"><Spinner/> Loading live cuisines</div> : cuisines.length ? <div className="category-grid">{cuisines.map((cuisine, index) => <Link key={cuisine} href={`/search?q=${encodeURIComponent(cuisine)}`} className={`category-card ${selectedCuisine === cuisine.toLowerCase() ? "selected" : ""}`} aria-current={selectedCuisine === cuisine.toLowerCase() ? "page" : undefined}><span className={`category-image category-tone-${index % 6}`} aria-hidden="true">{(() => { const Icon = cuisineIcon(cuisine, index); return <Icon size={25} strokeWidth={1.8}/>; })()}</span><span className="category-label"><strong>{titleCase(cuisine)}</strong><ArrowUpRight size={13}/></span></Link>)}</div> : !data.isPending ? <p className="empty-inline">Cuisine categories will appear when restaurants are available.</p> : null}</section>
-    <section className="restaurant-section suggestion-section"><div className="section-heading"><div><div className="eyebrow">ABHI KE LIYE PERFECT</div><h2>Right now, <em>this hits.</em></h2></div></div>{suggestionsQuery.isPending ? <div className="loading-page"><Spinner/> Finding the perfect picks</div> : suggestionsQuery.isError ? <p className="empty-inline">Suggestions are unavailable right now.</p> : suggestionsQuery.data?.dishes.length ? <><p className="suggestion-weather">{suggestionsQuery.data.weatherLine}</p><div className="suggestion-grid">{suggestionsQuery.data.dishes.map(dish => <article className="suggestion-card" key={dish.dishId}><div><span className="eyebrow">{dish.restaurantName} · {dish.city}</span><h3>{dish.name}</h3><p>{dish.reason}</p><div className="suggestion-meta"><b>{money(dish.pricePaise)}</b><span><Star size={13} fill="currentColor"/> {dish.rating.toFixed(1)}</span><span>{dish.etaMinutes} min</span></div></div><button className="button button-coral" disabled={addSuggestion.isPending} onClick={() => add(dish)}>{addSuggestion.isPending ? "Adding…" : "＋ Add"}</button></article>)}</div></> : <p className="empty-inline">No safe suggestions are available right now.</p>}</section>
+    <section className="restaurant-section suggestion-section"><div className="section-heading"><div><div className="eyebrow">ABHI KE LIYE PERFECT</div><h2>Right now, <em>this hits.</em></h2></div></div>{suggestionsQuery.isPending ? <div className="loading-page"><Spinner/> Finding the perfect picks</div> : suggestionsQuery.isError ? <p className="empty-inline">Suggestions are unavailable right now.</p> : suggestionsQuery.data?.dishes.length ? <><p className="suggestion-weather">{suggestionsQuery.data.weatherLine}</p><div className="suggestion-grid">{suggestionsQuery.data.dishes.map(dish => { const addState = suggestionAddState[dish.dishId]; return <article className="suggestion-card" key={dish.dishId}><div><span className="eyebrow">{dish.restaurantName} · {dish.city}</span><h3>{dish.name}</h3><p>{dish.reason}</p><div className="suggestion-meta"><b>{money(dish.pricePaise)}</b><span><Star size={13} fill="currentColor"/> {dish.rating.toFixed(1)}</span><span>{dish.etaMinutes} min</span></div></div><button className="button button-coral" disabled={addState === "adding"} onClick={() => add(dish)}>{addState === "adding" ? "Adding…" : addState === "added" ? "Added" : "＋ Add"}</button></article>; })}</div></> : <p className="empty-inline">No safe suggestions are available right now.</p>}</section>
     {section("POPULAR NEAR YOU", "Popular picks.", sections?.popular, "/restaurants", data.isPending, true)}
     {section("QUICKER DELIVERIES", "Fastest delivery.", sections?.fastest, "/search?sort=fastest")}
     {section("EASY ON YOUR BUDGET", "Budget-friendly.", sections?.budget, "/search?sort=price")}
