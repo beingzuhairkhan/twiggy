@@ -1,5 +1,21 @@
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:3000").replace(/\/$/, "");
 
+export async function pingHealth(signal?: AbortSignal, timeoutMs?: number): Promise<boolean> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  const timeout = timeoutMs === undefined ? undefined : setTimeout(abort, timeoutMs);
+  try {
+    const response = await fetch(`${API_URL}/health`, { signal: controller.signal });
+    return response.ok;
+  } catch {
+    return false;
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    if (timeout) clearTimeout(timeout);
+  }
+}
+
 type TokenPair = { accessToken: string; refreshToken: string };
 const ACCESS = "twiggy_access";
 const REFRESH = "twiggy_refresh";
